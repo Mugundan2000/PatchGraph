@@ -1,0 +1,391 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "a53d9d72ef6493dd4fea653114e12895",
+    "entities": [
+      {
+        "tableName": "panels",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`panelId` TEXT NOT NULL, `name` TEXT NOT NULL, `location` TEXT NOT NULL, `imagePath` TEXT NOT NULL, `orbDataPath` TEXT NOT NULL, `imageWidth` INTEGER NOT NULL, `imageHeight` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`panelId`))",
+        "fields": [
+          {
+            "fieldPath": "panelId",
+            "columnName": "panelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "location",
+            "columnName": "location",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imagePath",
+            "columnName": "imagePath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "orbDataPath",
+            "columnName": "orbDataPath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageWidth",
+            "columnName": "imageWidth",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageHeight",
+            "columnName": "imageHeight",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "panelId"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "ports",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`portId` TEXT NOT NULL, `panelId` TEXT NOT NULL, `label` TEXT NOT NULL, `normX` REAL NOT NULL, `normY` REAL NOT NULL, `normW` REAL NOT NULL, `normH` REAL NOT NULL, PRIMARY KEY(`portId`), FOREIGN KEY(`panelId`) REFERENCES `panels`(`panelId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "portId",
+            "columnName": "portId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "panelId",
+            "columnName": "panelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normX",
+            "columnName": "normX",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normY",
+            "columnName": "normY",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normW",
+            "columnName": "normW",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "normH",
+            "columnName": "normH",
+            "affinity": "REAL",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "portId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_ports_panelId",
+            "unique": false,
+            "columnNames": [
+              "panelId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_ports_panelId` ON `${TABLE_NAME}` (`panelId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "panels",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "panelId"
+            ],
+            "referencedColumns": [
+              "panelId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "connections",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`connectionId` TEXT NOT NULL, `portId` TEXT NOT NULL, `destination` TEXT NOT NULL, `cableTag` TEXT NOT NULL, `status` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`connectionId`), FOREIGN KEY(`portId`) REFERENCES `ports`(`portId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "connectionId",
+            "columnName": "connectionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "portId",
+            "columnName": "portId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destination",
+            "columnName": "destination",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cableTag",
+            "columnName": "cableTag",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAt",
+            "columnName": "updatedAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "connectionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_connections_portId",
+            "unique": false,
+            "columnNames": [
+              "portId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_portId` ON `${TABLE_NAME}` (`portId`)"
+          },
+          {
+            "name": "index_connections_status",
+            "unique": false,
+            "columnNames": [
+              "status"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_status` ON `${TABLE_NAME}` (`status`)"
+          },
+          {
+            "name": "index_connections_cableTag",
+            "unique": false,
+            "columnNames": [
+              "cableTag"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_connections_cableTag` ON `${TABLE_NAME}` (`cableTag`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "ports",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "portId"
+            ],
+            "referencedColumns": [
+              "portId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "maintenance_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`logId` TEXT NOT NULL, `portId` TEXT NOT NULL, `note` TEXT NOT NULL, `isResolved` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`logId`), FOREIGN KEY(`portId`) REFERENCES `ports`(`portId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "logId",
+            "columnName": "logId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "portId",
+            "columnName": "portId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "note",
+            "columnName": "note",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isResolved",
+            "columnName": "isResolved",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAt",
+            "columnName": "createdAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "logId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_maintenance_logs_portId",
+            "unique": false,
+            "columnNames": [
+              "portId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_logs_portId` ON `${TABLE_NAME}` (`portId`)"
+          },
+          {
+            "name": "index_maintenance_logs_isResolved",
+            "unique": false,
+            "columnNames": [
+              "isResolved"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_maintenance_logs_isResolved` ON `${TABLE_NAME}` (`isResolved`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "ports",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "portId"
+            ],
+            "referencedColumns": [
+              "portId"
+            ]
+          }
+        ]
+      },
+      {
+        "ftsVersion": "FTS4",
+        "ftsOptions": {
+          "tokenizer": "simple",
+          "tokenizerArgs": [],
+          "contentTable": "",
+          "languageIdColumnName": "",
+          "matchInfo": "FTS4",
+          "notIndexedColumns": [],
+          "prefixSizes": [],
+          "preferredOrder": "ASC"
+        },
+        "contentSyncTriggers": [],
+        "tableName": "port_search_fts",
+        "createSql": "CREATE VIRTUAL TABLE IF NOT EXISTS `${TABLE_NAME}` USING FTS4(`panelId` TEXT NOT NULL, `portId` TEXT NOT NULL, `panelName` TEXT NOT NULL, `portLabel` TEXT NOT NULL, `destination` TEXT NOT NULL, `cableTag` TEXT NOT NULL, `status` TEXT NOT NULL, `maintenanceNotes` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "panelId",
+            "columnName": "panelId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "portId",
+            "columnName": "portId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "panelName",
+            "columnName": "panelName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "portLabel",
+            "columnName": "portLabel",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destination",
+            "columnName": "destination",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cableTag",
+            "columnName": "cableTag",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "maintenanceNotes",
+            "columnName": "maintenanceNotes",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": []
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a53d9d72ef6493dd4fea653114e12895')"
+    ]
+  }
+}

@@ -1,0 +1,18 @@
+# Gradle & Android build outputs
+build/
+app/build/
+.gradle/
+.cxx/
+local.properties
+
+# Packaged binaries & offline SLM weights
+*.apk
+*.aab
+*.litertlm
+
+# IDE & OS metadata
+.idea/
+*.iml
+captures/
+.DS_Store
+Thumbs.db
