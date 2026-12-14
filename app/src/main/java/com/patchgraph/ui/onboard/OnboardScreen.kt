@@ -3,6 +3,7 @@ package com.patchgraph.ui.onboard
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -300,7 +301,7 @@ fun OnboardScreen(
                                             .build()
                                             .apply {
                                                 setAnalyzer(analysisExecutor) { proxy ->
-                                                    analyzedFrames++
+                                                    previewView.post { analyzedFrames++ }
                                                     proxy.close()
                                                 }
                                             }
@@ -396,15 +397,17 @@ fun OnboardScreen(
                             analysisExecutor,
                             object : ImageCapture.OnImageCapturedCallback() {
                                 override fun onCaptureSuccess(image: ImageProxy) {
-                                    val bitmap = runCatching { image.toBitmap() }.getOrNull()
+                                    val rotationDegrees = image.imageInfo.rotationDegrees
+                                    val rawBitmap = runCatching { image.toBitmap() }.getOrNull()
                                     image.close()
-                                    if (bitmap == null) {
+                                    if (rawBitmap == null) {
                                         scope.launch {
                                             statusMessage = "Failed to decode captured frame"
                                             isProcessing = false
                                         }
                                         return
                                     }
+                                    val bitmap = rotateAndDownscale(rawBitmap, rotationDegrees, maxEdgePx = 1024)
                                     scope.launch {
                                         runCatching {
                                             val panelId = UUID.randomUUID().toString()
@@ -740,5 +743,31 @@ private fun GridSlider(
                 inactiveTrackColor = CharcoalOutline
             )
         )
+    }
+}
+
+private fun rotateAndDownscale(
+    source: Bitmap,
+    rotationDegrees: Int,
+    maxEdgePx: Int
+): Bitmap {
+    val normalizedRot = ((rotationDegrees % 360) + 360) % 360
+    val rotated = if (normalizedRot != 0) {
+        val matrix = Matrix().apply { postRotate(normalizedRot.toFloat()) }
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true).also {
+            if (it !== source) source.recycle()
+        }
+    } else {
+        source
+    }
+
+    val longest = maxOf(rotated.width, rotated.height)
+    if (longest <= maxEdgePx) return rotated
+
+    val scale = maxEdgePx.toFloat() / longest.toFloat()
+    val targetW = (rotated.width * scale).toInt().coerceAtLeast(1)
+    val targetH = (rotated.height * scale).toInt().coerceAtLeast(1)
+    return Bitmap.createScaledBitmap(rotated, targetW, targetH, true).also {
+        if (it !== rotated) rotated.recycle()
     }
 }

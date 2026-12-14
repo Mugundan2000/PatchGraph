@@ -54,12 +54,18 @@ class SearchRepository(
             searchDao.searchLike(likePattern).distinctBy { it.portId }
         }
 
-        applyFilter(rawHits, filter)
+        val openNotePortIds = if (filter == MaintenanceFilter.OPEN_NOTES) {
+            searchDao.filterOpenMaintenanceNotes().mapTo(HashSet()) { it.portId }
+        } else {
+            null
+        }
+        applyFilter(rawHits, filter, openNotePortIds)
     }
 
     internal fun applyFilter(
         hits: List<PortSearchHit>,
-        filter: MaintenanceFilter
+        filter: MaintenanceFilter,
+        openNotePortIds: Set<String>? = null
     ): List<PortSearchHit> = when (filter) {
         MaintenanceFilter.ALL -> hits
         MaintenanceFilter.MAINTENANCE_PENDING ->
@@ -67,7 +73,11 @@ class SearchRepository(
         MaintenanceFilter.FAULTY ->
             hits.filter { it.status == ConnectionStatus.FAULTY }
         MaintenanceFilter.OPEN_NOTES ->
-            hits.filter { it.maintenanceNotes.isNotBlank() }
+            if (openNotePortIds != null) {
+                hits.filter { it.portId in openNotePortIds }
+            } else {
+                hits.filter { it.maintenanceNotes.isNotBlank() }
+            }
     }
 
     internal fun buildFtsPrefixQuery(rawQuery: String): String? {
