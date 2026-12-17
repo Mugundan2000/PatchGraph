@@ -282,7 +282,7 @@ class OrbHomographyTracker(
     }
 
     /**
-     * Projects normalized reference port coordinates [0f..1f] into normalized live-frame coordinates [0f..1f].
+     * Projects a reference port box into the live frame and clips it if its center is visible.
      */
     fun projectNormalizedRect(
         homography: Mat,
@@ -310,7 +310,9 @@ class OrbHomographyTracker(
             val maxX = pts.maxOf { it.x }.toFloat() / frameWidth
             val minY = pts.minOf { it.y }.toFloat() / frameHeight
             val maxY = pts.maxOf { it.y }.toFloat() / frameHeight
-            RectF(minX, minY, maxX, maxY)
+            val rect = RectF(minX, minY, maxX, maxY)
+            if (rect.isEmpty || rect.centerX() !in 0f..1f || rect.centerY() !in 0f..1f) return null
+            if (rect.intersect(0f, 0f, 1f, 1f)) rect else null
         } finally {
             corners.release()
             projected.release()

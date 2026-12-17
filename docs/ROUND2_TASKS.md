@@ -89,10 +89,36 @@ Evidence from the run includes the Quick-Grid screenshot and PatchGraph-only Log
 
 ## T04 · Verify socket alignment and recover from unusable OCR
 
-- **Requirements** R2-01, R2-04. **Dependencies** T01 and T03. **Status** Pending physical-device check.
+- **Requirements** R2-01, R2-04. **Dependencies** T01 and T03. **Status** Screen-fixture grid and alignment checks passed. Frame-edge regression passed on the handset. Physical-panel verification remains pending.
 - **Scope.** Verify the saved grid and live projection on the chosen panel and phone. Address any confirmed OCR fallback, box placement, or projection issue that prevents reliable alignment on this fixture.
 - **Pass criteria.** Sparse or failed OCR leaves an editable grid. The final map has the expected labels and socket positions. Across 10 consecutive lookups alternating between the two destinations, each trial displays a highlight covering its target socket center and leaving neighboring socket centers outside the highlight, with zero wrong sockets. Invalid or out-of-frame projections stay hidden.
 - **Evidence.** Save the port-map comparison, fallback recording, orientation and lighting conditions, and per-trial expected port and observed socket. [OCR detection](../app/src/main/java/com/patchgraph/vision/PortLabelOcrEngine.kt#L34) · [Grid controls](../app/src/main/java/com/patchgraph/ui/onboard/OnboardScreen.kt#L590) · [Projection](../app/src/main/java/com/patchgraph/vision/OrbHomographyTracker.kt#L287)
+- **Incoming fixture evidence.** After the label crash fix, ports 02 and 12 still projected their saved OCR boxes over the printed labels rather than the drawn socket centers. The target screenshots are the starting evidence for correcting the saved map and rechecking live projections in T04.
+
+### T04 verification record for December 17, 2026
+
+- **Cause.** Onboarding saved the OCR text rectangles as port geometry when it found at least four labels. The saved T01 reference and the locked live screenshots both placed those rectangles on the printed numbers for ports 02 and 12. The old map had 22 entries for 24 sockets. Workspace passes the persisted rectangles to the homography. The new grid aligned on the same fixture without changing the homography estimate. [OCR coordinates](../app/src/main/java/com/patchgraph/vision/PortLabelOcrEngine.kt#L46) · [Workspace projection input](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L400)
+- **Grid correction.** Every capture opens the existing Quick-Grid editor. The user fits the grid to the sockets and can rename boxes. Detected numbers are optional positioned hints. When OCR returns an error, the same editable grid opens without hints. An initial capture with 12 hints and the final capture with 21 hints both opened with 24 editable boxes. An OCR exception was not induced. [Capture and OCR recovery](../app/src/main/java/com/patchgraph/ui/onboard/OnboardScreen.kt#L437) · [Editor](../app/src/main/java/com/patchgraph/ui/onboard/OnboardScreen.kt#L508)
+- **Frame-edge regression.** On the Samsung, a controlled OpenCV transform returned a drawable rectangle with its center beyond the right edge `RectF(0.95, 0.25, 1.2, 0.5)` and accepted a collapsed rectangle. The projection now rejects empty boxes and boxes whose centers are outside the live frame, and clips partially visible boxes whose centers are still inside. Three of four projection tests failed before the fix and all four passed after it. A repeatable partial-frame hold was unavailable on the screen fixture. The test exercises that geometry on the phone. Tracking-loss timing and stale results remain under T05 and T06. [Projection guard](../app/src/main/java/com/patchgraph/vision/OrbHomographyTracker.kt#L287) · [Projection regression](../app/src/androidTest/java/com/patchgraph/vision/PortProjectionTest.kt)
+- **APK and tests.** `:app:testDebugUnitTest` passed all 18 tests. `:app:assembleDebug` and `:app:assembleDebugAndroidTest` succeeded. All seven handset tests passed across `PortProjectionTest`, `PortOverlayLabelTest`, and `MissingTargetPortTest`. `aapt dump permissions` found no `android.permission.INTERNET`. The installed APK matched SHA-256 `9651da2c1d4dab7b763717dbdd59d58066134a2059539731dfa689edf2129366` after a matching-certificate in-place update.
+- **Fixture and saved map.** Samsung SM-A556E, Android 17, in airplane mode with Wi-Fi off. The phone was held upright at hand-held distance facing the backlit laptop image with two rows of 12 drawn sockets and corner markings. Distance and illumination were not measured. Adjusted the existing grid controls to fit the reference and saved a separate panel, `T04Panel2129` at `LaptopFixture`. The reopened reference from Home after a force-stop showed 24 labeled boxes covering all 24 matching socket centers and the 24-port matrix. `T04West2129` is saved on 02 and `T04East2129` on 12. After the final update, `T01West1736w` and `T01East1736` still resolved to ports 02 and 12 on `T01Panel1736`. Physical-panel verification remains pending.
+
+**Live trials.** All ten ran on the grid-correction APK with SHA-256 `b5410dcda9d6225bb3059b9e40e7d97c4a399e334f2cea1fa3f04c6cc7175134`. The updated APK was used for the controlled frame-edge regression and unavailable-state checks. The ten live lookups were not repeated on it. Before each of the ten consecutive lookups, force-stopped and relaunched PatchGraph. Each search returned one result for the expected port on `T04Panel2129`. Compared the single live cyan box in the locked preview with the drawn socket and its neighbors.
+
+| Trial | Expected port | Observed socket center covered | Neighbor center covered |
+| --- | --- | --- | --- |
+| 01 | 02 | 02 | No |
+| 02 | 12 | 12 | No |
+| 03 | 02 | 02 | No |
+| 04 | 12 | 12 | No |
+| 05 | 02 | 02 | No |
+| 06 | 12 | 12 | No |
+| 07 | 02 | 02 | No |
+| 08 | 12 | 12 | No |
+| 09 | 02 | 02 | No |
+| 10 | 12 | 12 | No |
+
+Ten of ten lookups covered the correct center, with zero wrong sockets. No target process reported a fatal exception in the crash buffer. The local T04 evidence includes the reopened reference, a locked screenshot for each lookup, unavailable-state screenshots, permission dump, and test logs. The prior handset radio settings were restored after verification.
 
 ## T05 · Expire a highlight when tracking is lost or analysis stalls
 

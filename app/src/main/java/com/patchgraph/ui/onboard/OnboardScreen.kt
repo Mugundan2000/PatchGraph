@@ -71,6 +71,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
@@ -102,6 +103,8 @@ import com.patchgraph.ui.theme.TextPrimary
 import com.patchgraph.ui.theme.TextSecondary
 import com.patchgraph.vision.PortGridGenerator
 import com.patchgraph.vision.QuickGridConfig
+import com.patchgraph.vision.RecognizedPortLabel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -111,7 +114,7 @@ private data class CapturedDraft(
     val bitmap: Bitmap,
     val imagePath: String,
     val orbPath: String,
-    val orbKeypointCount: Int
+    val ocrLabels: List<RecognizedPortLabel>
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -434,21 +437,12 @@ fun OnboardScreen(
                                             )
 
                                             statusMessage = "Detecting port labels (OCR)…"
-                                            val ocrLabels = container.portLabelOcrEngine.detectPortLabels(bitmap)
-                                            val initialPorts = if (ocrLabels.size >= 4) {
-                                                ocrLabels.map {
-                                                    PortEntity(
-                                                        portId = "$panelId-port-${it.label}",
-                                                        panelId = panelId,
-                                                        label = it.label,
-                                                        normX = it.normX,
-                                                        normY = it.normY,
-                                                        normW = it.normW,
-                                                        normH = it.normH
-                                                    )
-                                                }
-                                            } else {
-                                                PortGridGenerator.generatePorts(panelId, gridConfig)
+                                            val ocrLabels = try {
+                                                container.portLabelOcrEngine.detectPortLabels(bitmap)
+                                            } catch (err: CancellationException) {
+                                                throw err
+                                            } catch (err: Exception) {
+                                                emptyList()
                                             }
 
                                             draft = CapturedDraft(
@@ -456,9 +450,9 @@ fun OnboardScreen(
                                                 bitmap = bitmap,
                                                 imagePath = imagePath,
                                                 orbPath = orbPath,
-                                                orbKeypointCount = kpCount
+                                                ocrLabels = ocrLabels
                                             )
-                                            editablePorts = initialPorts
+                                            editablePorts = PortGridGenerator.generatePorts(panelId, gridConfig)
                                             statusMessage = "Captured ($kpCount ORB keypoints). Adjust Quick-Grid or tap ports to rename."
                                         }.onFailure { err ->
                                             statusMessage = "Capture failed: ${err.message}"
@@ -495,6 +489,7 @@ fun OnboardScreen(
                 }
             }
         } else {
+            var showOcrLabels by remember(currentDraft.panelId) { mutableStateOf(true) }
             // Quick-Grid Port Editor Phase
             Column(
                 modifier = Modifier
@@ -510,12 +505,20 @@ fun OnboardScreen(
                     border = BorderStroke(1.dp, LockCyan.copy(alpha = 0.5f))
                 ) {
                     Text(
-                        text = "ORB: ${currentDraft.orbKeypointCount} keypoints • Ports: ${editablePorts.size} • Tap any port box to rename",
+                        text = "Ports: ${editablePorts.size} • Fit the grid to the sockets, then tap a box to rename it.",
                         style = MaterialTheme.typography.labelSmall,
                         color = LockCyan,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(10.dp)
+                    )
+                }
+
+                if (currentDraft.ocrLabels.isNotEmpty()) {
+                    FilterChip(
+                        selected = showOcrLabels,
+                        onClick = { showOcrLabels = !showOcrLabels },
+                        label = { Text("OCR numbering hints (${currentDraft.ocrLabels.size})") }
                     )
                 }
 
@@ -537,6 +540,7 @@ fun OnboardScreen(
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
+                            .clipToBounds()
                             .pointerInput(editablePorts) {
                                 detectTapGestures { offset ->
                                     val nx = offset.x / size.width
@@ -569,14 +573,17 @@ fun OnboardScreen(
                                 style = Stroke(width = 2.dp.toPx())
                             )
                             drawText(
-                                textMeasurer = textMeasurer,
-                                text = port.label,
-                                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx()),
-                                style = TextStyle(
-                                    color = StatusPendingAmber,
-                                    fontSize = 10.sp
-                                )
+                                textLayoutResult = textMeasurer.measure(port.label, TextStyle(color = TextPrimary, fontSize = 10.sp)),
+                                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx())
                             )
+                        }
+                        if (showOcrLabels) {
+                            for (hint in currentDraft.ocrLabels) {
+                                drawText(
+                                    textLayoutResult = textMeasurer.measure(hint.label, TextStyle(color = StatusPendingAmber, fontSize = 10.sp)),
+                                    topLeft = Offset(hint.normX * size.width, hint.normY * size.height)
+                                )
+                            }
                         }
                     }
                 }
