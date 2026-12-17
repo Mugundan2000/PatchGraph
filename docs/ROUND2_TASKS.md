@@ -42,10 +42,18 @@ Evidence from the run includes the Quick-Grid screenshot and PatchGraph-only Log
 
 ## T02 · Fix a reproduced cold-relaunch crash and verify the regression
 
-- **Requirements** R2-02, R2-03. **Dependencies** T01 and a reproduced failure. **Status** Conditional, pending T01.
+- **Requirements** R2-02, R2-03. **Dependencies** T01 and a reproduced failure. **Status** Passed on the Samsung with the T01 laptop-screen fixture. Physical-panel verification remains pending under T01.
 - **Scope.** Diagnose the observed cold-open failure. The audit found that Workspace can deserialize native OpenCV `Mat` data before the initialization guard runs. If confirmed, fix that ordering and handle unreadable reference assets without losing access to saved records. If the cold open passes, record the passing evidence and mark T02 unnecessary.
 - **Pass criteria.** On the same handset, force-stop, launch, and open the captured panel from Home before any new capture or AR interaction. The reference opens without a crash and both saved destinations remain searchable. Verify that unavailable reference assets produce a readable fallback and no live highlight. Close this gate before relying on live locate.
 - **Evidence.** Preserve the original error and stack trace, the corrected build ID, and the repeated cold-open recording and log. [ORB deserialization](../app/src/main/java/com/patchgraph/data/storage/OrbFeatureStore.kt#L109) · [OpenCV initializer](../app/src/main/java/com/patchgraph/vision/OpenCvInitializer.kt#L6)
+
+### T02 verification record for December 17, 2026
+
+- **Confirmed cause.** The audited APK reproduced the crash on the Samsung at 19:50:44.491 IST (PID 20587). Opening the saved panel from Home after a force-stop ran Workspace's saved-ORB load before capture or tracking. `OrbFeatureStore.kt:146` reached native `Mat.n_Mat(int, int, int)` and Logcat reported `UnsatisfiedLinkError`. Capture and tracking already called `OpenCvInitializer.ensureInitialized()` before native OpenCV use.
+- **Fix.** The ORB loader now calls the existing initializer before deserializing a saved file. Failed initialization or an unavailable ORB file leaves the reference view and Port Matrix usable with **AR UNAVAILABLE**. Workspace also handles an unreadable ORB file and preserves coroutine cancellation. [ORB load guard](../app/src/main/java/com/patchgraph/data/storage/OrbFeatureStore.kt#L110) · [Workspace fallback](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L167)
+- **Build and APK.** `:app:testDebugUnitTest` passed all 18 tests, and `:app:assembleDebug` succeeded. `aapt dump permissions` confirmed that `app/build/outputs/apk/debug/app-debug.apk` omits `android.permission.INTERNET`. SHA-256 `55ac7a5e33a5a94537cce75cee680806902199b97f50051bfef51ab5047fe87c` matched the installed `base.apk` after a matching-certificate `adb install -r` update. Existing app data was preserved.
+- **Cold-open regression.** On the Samsung SM-A556E (Android 17), force-stopped the updated app, cold-launched Home, and opened `T01Panel1736` before using capture or AR. Workspace showed `Reference Panel Photo` and `PORT MATRIX (22)`. The PID stayed 24661 and its crash log had no fatal exception or `UnsatisfiedLinkError`. The phone had airplane mode off at the user's request and Wi-Fi off during verification.
+- **Saved records and fallback.** Each Home search returned one result for `T01Panel1736`: `T01West1736w` on port 02 and `T01East1736` on port 12. The seeded rack with no saved ORB asset showed its blueprint and `PORT MATRIX (24)` with the **AR UNAVAILABLE** control disabled. Native initialization failure was not induced. The overlay drawing crash and OCR alignment remain separate follow-ups.
 
 ## T03 · Add Locate in camera to Port Detail
 

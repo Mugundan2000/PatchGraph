@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
@@ -103,6 +104,7 @@ import com.patchgraph.ui.theme.TextSecondary
 import com.patchgraph.ui.theme.statusColor
 import com.patchgraph.ui.theme.statusLabel
 import com.patchgraph.vision.HomographyEmaSmoother
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.opencv.core.CvType
 import org.opencv.core.Mat
@@ -165,7 +167,15 @@ fun WorkspaceScreen(
     LaunchedEffect(panel?.orbDataPath) {
         val path = panel?.orbDataPath.orEmpty()
         refOrbData?.release()
-        val loaded = if (path.isNotBlank()) container.orbFeatureStore.loadOrbFeatures(path) else null
+        refOrbData = null
+        val loaded = try {
+            container.orbFeatureStore.loadOrbFeatures(path)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w("WorkspaceScreen", "Could not load saved ORB features", error)
+            null
+        }
         refOrbData = loaded
         emaSmoother.reset()
         container.updateVisionTelemetry(
@@ -244,10 +254,14 @@ fun WorkspaceScreen(
                                 emaSmoother.reset()
                             }
                         },
-                        enabled = hasCameraPermission,
+                        enabled = hasCameraPermission && refOrbData != null,
                         label = {
                             Text(
-                                text = if (isOrbLocked) "LOCKED ($inlierCount)" else "AR LOCK",
+                                text = when {
+                                    refOrbData == null -> "AR UNAVAILABLE"
+                                    isOrbLocked -> "LOCKED ($inlierCount)"
+                                    else -> "AR LOCK"
+                                },
                                 style = MaterialTheme.typography.labelSmall
                             )
                         },
@@ -291,7 +305,7 @@ fun WorkspaceScreen(
             Spacer(modifier = Modifier.height(10.dp))
 
             val currentPanel = panel
-            if (liveAlignmentEnabled && hasCameraPermission) {
+            if (liveAlignmentEnabled && hasCameraPermission && refOrbData != null) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -459,8 +473,6 @@ fun WorkspaceScreen(
                         Text(
                             text = if (isOrbLocked) {
                                 "Y-PLANE ORB LOCKED • $inlierCount INLIERS (EMA 0.35)"
-                            } else if (refOrbData == null) {
-                                "SEEDED PANEL (USE REFERENCE VIEW)"
                             } else {
                                 "SEARCHING Y-PLANE ORB FEATURES…"
                             },

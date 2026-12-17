@@ -1,6 +1,7 @@
 package com.patchgraph.data.storage
 
 import android.content.Context
+import com.patchgraph.vision.OpenCvInitializer
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,6 +111,7 @@ class OrbFeatureStore(
         if (orbDataPath.isBlank()) return@withContext null
         val file = File(orbDataPath)
         if (!file.exists()) return@withContext null
+        if (!OpenCvInitializer.ensureInitialized()) return@withContext null
 
         DataInputStream(BufferedInputStream(FileInputStream(file))).use { input ->
             val magic = input.readInt()
