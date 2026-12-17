@@ -18,5 +18,8 @@ class PatchGraphApplication : Application() {
         appScope.launch {
             container.debugDatabaseSeeder.seedIfEmpty()
         }
+        appScope.launch {
+            container.patchSlmEngine.ensureInitialized()
+        }
     }
 }

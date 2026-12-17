@@ -17,11 +17,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +56,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -139,6 +142,7 @@ fun WorkspaceScreen(
     var liveAlignmentEnabled by remember { mutableStateOf(false) }
     var isOrbLocked by remember { mutableStateOf(false) }
     var inlierCount by remember { mutableIntStateOf(0) }
+    var frameAspectRatio by remember { mutableFloatStateOf(4f / 3f) }
     var refOrbData by remember { mutableStateOf<OrbFeatureData?>(null) }
     var refBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var projectedOverlays by remember { mutableStateOf<List<ProjectedPortOverlay>>(emptyList()) }
@@ -288,16 +292,20 @@ fun WorkspaceScreen(
 
             val currentPanel = panel
             if (liveAlignmentEnabled && hasCameraPermission) {
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(210.dp)
-                        .background(CharcoalSurface, RoundedCornerShape(12.dp))
+                        .background(CharcoalSurface, RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
+                    val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 1.5f
                     AndroidView(
                         modifier = Modifier.fillMaxSize(),
                         factory = { ctx ->
-                            val previewView = PreviewView(ctx)
+                            val previewView = PreviewView(ctx).apply {
+                                scaleType = PreviewView.ScaleType.FIT_CENTER
+                            }
                             val providerFuture = ProcessCameraProvider.getInstance(ctx)
                             providerFuture.addListener(
                                 {
@@ -353,6 +361,9 @@ fun WorkspaceScreen(
                                                             }
                                                             val effW = if (rotation == 90 || rotation == 270) frameH else frameW
                                                             val effH = if (rotation == 90 || rotation == 270) frameW else frameH
+                                                            if (effW > 0 && effH > 0) {
+                                                                frameAspectRatio = effW.toFloat() / effH.toFloat()
+                                                            }
                                                             val nextOverlays = try {
                                                                 ports.mapNotNull { detail ->
                                                                     val srcRect = RectF(
@@ -418,12 +429,23 @@ fun WorkspaceScreen(
                     )
 
                     if (projectedOverlays.isNotEmpty()) {
-                        PortOverlayCanvas(
-                            overlays = projectedOverlays,
-                            isLocked = isOrbLocked,
-                            textMeasurer = textMeasurer,
-                            onPortTap = { portId -> onPortClick(panelId, portId) }
-                        )
+                        val overlayModifier = if (frameAspectRatio > containerAspect) {
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(frameAspectRatio)
+                        } else {
+                            Modifier
+                                .fillMaxHeight()
+                                .aspectRatio(frameAspectRatio)
+                        }
+                        Box(modifier = overlayModifier) {
+                            PortOverlayCanvas(
+                                overlays = projectedOverlays,
+                                isLocked = isOrbLocked,
+                                textMeasurer = textMeasurer,
+                                onPortTap = { portId -> onPortClick(panelId, portId) }
+                            )
+                        }
                     }
 
                     Surface(
