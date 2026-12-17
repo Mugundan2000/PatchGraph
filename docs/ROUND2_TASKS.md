@@ -8,18 +8,37 @@ Start with `app/build/outputs/apk/debug/app-debug.apk` from audited commit `1b5e
 
 ## T01 · Run the existing APK on the demo phone
 
-- **Requirements** R2-01, R2-02, R2-03, R2-04, R2-05, R2-08. **Dependencies** Existing audited debug APK, chosen handset, and one physical panel. **Status** Pending physical-device check.
+- **Requirements** R2-01, R2-02, R2-03, R2-04, R2-05, R2-08. **Dependencies** Existing audited debug APK, chosen handset, and one physical panel. **Status** Screen-fixture run recorded with failures. Physical-panel verification pending.
 - **Scope.** With fresh app data, airplane mode on, and Wi-Fi off, capture the panel and compare grid boxes and live overlays with the actual sockets. Save two unique destinations on different ports. Force-stop and relaunch, then search for both and verify their saved values. In a separate cold process, open the captured panel from Home before any new capture. Use the existing panel-wide AR path for alignment evidence and record the current search-result route.
 - **Pass criteria.** Capture, grid alignment, save/search after process restart, and cold reopening of the captured panel each receive a recorded pass, fail, or blocked outcome. A crash or unmet prerequisite has exact reproduction steps and an error or explanation. A reproduced cold-relaunch failure triggers T02 before live locate is relied on.
 - **Evidence.** Record the exact APK and hash, phone and Android version, panel and layout, destination pairs, screenshots or video, and relevant Logcat. [Capture flow](../app/src/main/java/com/patchgraph/ui/onboard/OnboardScreen.kt#L391) · [Saved reference load](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L160)
 
+### Verification record for December 17, 2026
+
+- **Checkout.** `main` at `b4a9bf6666b9cb9d617ca65e069a775c04df00ac`, clean before verification, with `origin` at `https://github.com/akashhhh22/PatchGraph`. The source tree matches the audited commit `1b5e5f6254fba893365866ad718bb076277bf923` apart from the two Round 2 docs.
+- **APK.** Reused `app/build/outputs/apk/debug/app-debug.apk`, package `com.patchgraph`, version `1.0.0` (code `1`). SHA-256 `d43b0c62649b427aa8706ae794350068f3dc52b642c218784b0022c2a1fe715e` matches the audited build.
+- **Packaged permissions.** `aapt dump permissions` listed `android.permission.CAMERA`, `android.permission.RECORD_AUDIO`, `android.permission.ACCESS_NETWORK_STATE`, and `com.patchgraph.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. `android.permission.INTERNET` was absent.
+- **Handset.** Samsung SM-A556E, Android 17 (API 37), authorized over USB. Installed the APK for the current Android user after checking that PatchGraph was absent there. The installed `base.apk` matched the audited SHA-256. ADB confirmed `airplane_mode_on=1` and `wifi_on=0`. PatchGraph launched cold to Home and the onboard CameraX frame counter advanced after camera permission was granted. Existing app data was preserved.
+- **Fixture.** A real patch panel was unavailable. The phone viewed a panel image displayed on a laptop with 24 drawn sockets in two rows of 12 and visible corner markings. The saved test panel was `T01Panel1736` at `DisposableFixture`. The reference appeared sideways in the portrait editor. Real socket alignment and physical-panel tracking still need a physical panel.
+
 | Baseline check | Observed result | Blocking error or evidence |
 | --- | --- | --- |
-| Camera capture and editable grid | Pending | Pending |
-| Grid and live overlay against physical sockets | Pending | Pending |
-| Both destinations after force-stop and relaunch | Pending | Pending |
-| Captured panel opened directly from Home on a cold process | Pending | Pending |
-| Destination result taps and existing live camera behavior | Pending | Pending |
+| Existing APK identity and packaged permissions | Pass | SHA-256 matches the audited APK and `INTERNET` is absent. |
+| Handset setup and live camera preview | Pass | Cold launch succeeded offline. Onboard CameraX advanced from 68 to 2,477 frames. |
+| Camera capture and editable Quick-Grid | Pass on screen fixture | The editor opened with 1,000 ORB keypoints and 22 OCR port entries. Tapping the box labeled 02 opened the rename dialog. Saved the OCR map to exercise persistence. |
+| OCR coverage and box alignment | Fail on screen fixture. Physical sockets pending. | The fixture shows 24 sockets. OCR created 22 boxes, missed the printed 01 and 11 positions, and labeled the box at printed 17 as 01. Boxes highlighted the printed numbers beside the drawn sockets. |
+| Save two unique destinations and check their search results | Pass on screen fixture | Each query returned one result on `T01Panel1736`. `T01West1736w` resolved to port 02 and `T01East1736` to port 12. Tapping the port 12 result opened its detail. |
+| Open the captured panel directly from Home on a cold process | Fail | After `am force-stop com.patchgraph` and a cold launch, opening `T01Panel1736` before any new capture crashed with `UnsatisfiedLinkError` in `OrbFeatureStore.kt:146`. The saved reference had opened before the process restart. |
+| Verify both destinations after force-stop and relaunch | Pass on screen fixture | Relaunched following the cold-open crash and searched from Home. Both destinations again returned exactly one result with the original panel and port. Airplane mode remained on and Wi-Fi off. |
+| Existing live AR lock and behavior when the panel leaves frame | Fail on screen fixture. Physical panel pending. | In the warm Workspace, enabled **AR LOCK**. HUD showed `SEARCH` with `0/0` inliers while the fixture was out of view. When the same fixture was aimed with all sockets and markers visible, PatchGraph exited with `IllegalArgumentException` while drawing the live overlay. Sustained lock, socket-center alignment, and clearing after lock could not be observed. |
+
+### Confirmed defects and follow-up tasks
+
+- **T02 triggered · Cold reopen crashes.** Save a captured panel, force-stop, relaunch, and tap that panel directly from Home before any capture. Logcat at 19:45:29.516 IST reports `java.lang.UnsatisfiedLinkError` for `org.opencv.core.Mat.n_Mat(int, int, int)` through `OrbFeatureStore.kt:146`. Run the T02 fix and cold-open regression before relying on live locate. [ORB file loader](../app/src/main/java/com/patchgraph/data/storage/OrbFeatureStore.kt#L146)
+- **T01-F1 · Prevent live overlay label-drawing crashes.** Open the captured panel in the warm process, enable **AR LOCK**, and point the phone at the same screen fixture. Logcat at 19:44:47.516 IST reports `java.lang.IllegalArgumentException: maxHeight(-30) must be >= than minHeight(0)` from `PortOverlayCanvas` at `WorkspaceScreen.kt:602`. Verify label drawing for projections at and outside viewport edges and repeat the fixture lock and leave-frame trial without a crash. Complete this before the T04 alignment and T05 tracking acceptance runs. [Overlay label drawing](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L602)
+- **T01-F2 · Recover incomplete and offset OCR maps in T04.** Capture the sideways 2×12 fixture and inspect the initial OCR map. The editor screenshot records 22 detections, missing labels, and boxes over text rather than sockets. Verify that the user can produce and save the full 24-socket map with boxes positioned over socket centers, then repeat on the real panel. [OCR boxes](../app/src/main/java/com/patchgraph/vision/PortLabelOcrEngine.kt#L46) · [T04 alignment task](#t04--verify-socket-alignment-and-recover-from-unusable-ocr)
+
+Evidence from the run includes the Quick-Grid screenshot and PatchGraph-only Logcat excerpts for both crashes. T01 remains open for real-panel verification.
 
 ## T02 · Fix a reproduced cold-relaunch crash and verify the regression
 
