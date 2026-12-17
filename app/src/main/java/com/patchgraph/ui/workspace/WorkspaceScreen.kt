@@ -120,6 +120,7 @@ private data class ProjectedPortOverlay(
 fun WorkspaceScreen(
     container: AppContainer,
     panelId: String,
+    targetPortId: String?,
     onBack: () -> Unit,
     onPortClick: (String, String) -> Unit
 ) {
@@ -133,12 +134,12 @@ fun WorkspaceScreen(
     val panel by container.panelRepository.observePanel(panelId)
         .collectAsStateWithLifecycle(initialValue = null)
     val ports by container.panelRepository.observePortsForPanel(panelId)
-        .collectAsStateWithLifecycle(initialValue = emptyList())
+        .collectAsStateWithLifecycle(initialValue = null)
     val slmState by container.patchSlmEngine.state.collectAsStateWithLifecycle()
     val visionState by container.visionTelemetry.collectAsStateWithLifecycle()
     val hudEnabled by container.hudEnabled.collectAsStateWithLifecycle()
 
-    var liveAlignmentEnabled by remember { mutableStateOf(false) }
+    var liveAlignmentEnabled by remember(targetPortId) { mutableStateOf(targetPortId != null) }
     var isOrbLocked by remember { mutableStateOf(false) }
     var inlierCount by remember { mutableIntStateOf(0) }
     var frameAspectRatio by remember { mutableFloatStateOf(4f / 3f) }
@@ -152,6 +153,10 @@ fun WorkspaceScreen(
         context,
         Manifest.permission.CAMERA
     ) == PackageManager.PERMISSION_GRANTED
+    val targetPort = ports?.firstOrNull { it.port.portId == targetPortId }?.port
+    val targetReferenceAvailable = refBitmap != null && !refOrbData?.keypoints.isNullOrEmpty()
+    val cameraAvailable = hasCameraPermission && refOrbData != null &&
+        (targetPortId == null || (targetPort != null && targetReferenceAvailable))
 
     val analyzerBusy = remember { AtomicBoolean(false) }
     val analysisExecutor = remember { Executors.newSingleThreadExecutor() }
@@ -251,11 +256,11 @@ fun WorkspaceScreen(
                                 emaSmoother.reset()
                             }
                         },
-                        enabled = hasCameraPermission && refOrbData != null,
+                        enabled = cameraAvailable,
                         label = {
                             Text(
                                 text = when {
-                                    refOrbData == null -> "AR UNAVAILABLE"
+                                    !cameraAvailable -> "AR UNAVAILABLE"
                                     isOrbLocked -> "LOCKED ($inlierCount)"
                                     else -> "AR LOCK"
                                 },
@@ -298,11 +303,27 @@ fun WorkspaceScreen(
             }
 
             Spacer(modifier = Modifier.height(10.dp))
+            if (targetPortId != null) {
+                val message = when {
+                    ports == null -> "Loading target port…"
+                    targetPort == null -> "Target port unavailable"
+                    !hasCameraPermission -> "Live target unavailable. Camera permission required."
+                    !targetReferenceAvailable -> "Live target unavailable. Reference assets missing or unusable."
+                    else -> null
+                }
+                targetPort?.let {
+                    Text("Target port ${it.label}", color = LockCyan)
+                }
+                message?.let {
+                    Text(it, color = TextPrimary)
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+            }
             StatusLegendRow()
             Spacer(modifier = Modifier.height(10.dp))
 
             val currentPanel = panel
-            if (liveAlignmentEnabled && hasCameraPermission && refOrbData != null) {
+            if (liveAlignmentEnabled && cameraAvailable) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -376,7 +397,10 @@ fun WorkspaceScreen(
                                                                 frameAspectRatio = effW.toFloat() / effH.toFloat()
                                                             }
                                                             val nextOverlays = try {
-                                                                ports.mapNotNull { detail ->
+                                                                ports.orEmpty().mapNotNull { detail ->
+                                                                    if (targetPortId != null && detail.port.portId != targetPortId) {
+                                                                        return@mapNotNull null
+                                                                    }
                                                                     val srcRect = RectF(
                                                                         detail.port.normX,
                                                                         detail.port.normY,
@@ -482,7 +506,7 @@ fun WorkspaceScreen(
             } else {
                 // Reference Photo Fallback (or Rack Blueprint if seeded without photo)
                 val fallbackOverlays = remember(ports) {
-                    ports.map { detail ->
+                    ports.orEmpty().map { detail ->
                         ProjectedPortOverlay(
                             portId = detail.port.portId,
                             label = detail.port.label,
@@ -542,7 +566,7 @@ fun WorkspaceScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "PORT MATRIX (${ports.size})",
+                text = "PORT MATRIX (${ports.orEmpty().size})",
                 style = MaterialTheme.typography.labelMedium,
                 color = LockCyan
             )
@@ -555,10 +579,12 @@ fun WorkspaceScreen(
                 contentPadding = PaddingValues(bottom = 24.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(ports, key = { it.port.portId }) { detail ->
+                items(ports.orEmpty(), key = { it.port.portId }) { detail ->
                     PortTile(
                         detail = detail,
-                        isHighlighted = isOrbLocked,
+                        isHighlighted = isOrbLocked && (targetPortId == null ||
+                            (cameraAvailable && liveAlignmentEnabled && detail.port.portId == targetPortId &&
+                                projectedOverlays.any { it.portId == targetPortId })),
                         onClick = { onPortClick(panelId, detail.port.portId) }
                     )
                 }

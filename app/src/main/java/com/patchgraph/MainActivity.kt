@@ -20,10 +20,13 @@ import com.patchgraph.ui.workspace.WorkspaceScreen
 object PatchGraphRoutes {
     const val HOME = "home"
     const val ONBOARD = "onboard"
-    const val WORKSPACE_PATTERN = "workspace/{panelId}"
+    const val WORKSPACE_PATTERN = "workspace/{panelId}?targetPortId={targetPortId}"
     const val LOOKUP_PATTERN = "lookup/{panelId}/{portId}"
 
     fun workspace(panelId: String): String = "workspace/${Uri.encode(panelId)}"
+    fun locate(panelId: String, portId: String): String =
+        "${workspace(panelId)}?targetPortId=${Uri.encode(portId)}"
+
     fun lookup(panelId: String, portId: String): String =
         "lookup/${Uri.encode(panelId)}/${Uri.encode(portId)}"
 }
@@ -78,13 +81,19 @@ private fun PatchGraphNavHost(container: AppContainer) {
         composable(
             route = PatchGraphRoutes.WORKSPACE_PATTERN,
             arguments = listOf(
-                navArgument("panelId") { type = NavType.StringType }
+                navArgument("panelId") { type = NavType.StringType },
+                navArgument("targetPortId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
             )
         ) { backStackEntry ->
             val panelId = backStackEntry.arguments?.getString("panelId").orEmpty()
             WorkspaceScreen(
                 container = container,
                 panelId = panelId,
+                targetPortId = backStackEntry.arguments?.getString("targetPortId"),
                 onBack = { navController.popBackStack() },
                 onPortClick = { pId, portId ->
                     navController.navigate(PatchGraphRoutes.lookup(pId, portId))
@@ -105,7 +114,8 @@ private fun PatchGraphNavHost(container: AppContainer) {
                 container = container,
                 panelId = panelId,
                 portId = portId,
-                onBack = { navController.popBackStack() }
+                onBack = { navController.popBackStack() },
+                onLocate = { navController.navigate(PatchGraphRoutes.locate(panelId, portId)) }
             )
         }
     }

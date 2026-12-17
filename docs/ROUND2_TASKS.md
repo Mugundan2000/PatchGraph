@@ -63,10 +63,29 @@ Evidence from the run includes the Quick-Grid screenshot and PatchGraph-only Log
 
 ## T03 · Add Locate in camera to Port Detail
 
-- **Requirements** R2-03. **Dependencies** T01. T02 must pass if it was triggered. **Status** Pending. First feature task.
+- **Requirements** R2-03. **Dependencies** T01 and the passed T02 fix. **Status** Passed one-tap target selection and single-target rendering on the laptop-screen fixture. Unavailable-state checks passed on the Samsung. Physical-panel verification remains pending.
 - **Scope.** Add **Locate in camera** to Port Detail. Pass the exact `panelId` and `portId` into the live Workspace path. Bind target rendering to that port only after valid alignment. Handle a missing or mismatched port, missing or unusable reference assets, and camera denial with a clear unavailable state and readable details or reference when available.
 - **Pass criteria.** Each of the two destination results opens its corresponding target camera mode in one tap from Port Detail. Valid alignment highlights only the selected port. Missing or unavailable targets have no live target highlight.
 - **Evidence.** Record the taps, expected and observed IDs and sockets for both results, and the unavailable states. [Search callback](../app/src/main/java/com/patchgraph/ui/home/HomeScreen.kt#L409) · [Compose routes](../app/src/main/java/com/patchgraph/MainActivity.kt#L20) · [Current canvas](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L562)
+
+### T03 verification record for December 17, 2026
+
+- **Implementation.** Port Detail offers **Locate in camera**. The Workspace route carries the saved panel and port IDs, opens live mode automatically, and projects only the matching record from the selected panel. An unavailable target, camera permission, or reference keeps the reference view and saved details accessible with an explicit unavailable message. Home still opens the panel-wide Workspace in reference mode.
+- **Build and APK.** `:app:testDebugUnitTest` passed all 18 tests and `:app:assembleDebug` succeeded. Packaged permissions omit `android.permission.INTERNET`. SHA-256 `a8bf6a28794deaca7a19183818c491ad3e7dc18df5ab3dfcdb1a5801517506b6` matched the installed APK after a matching-certificate in-place update. The T01 records were preserved.
+- **Setup and one-tap navigation.** Samsung SM-A556E, Android 17, airplane mode on and Wi-Fi off, using the same 24-port laptop-screen fixture. One tap from Port Detail opened `Target port 02` for `T01West1736w` and `Target port 12` for `T01East1736`. The saved panel ID is `5b381714-eace-4d29-a19b-894067e5165f`. Its respective saved port IDs end in `-port-02` and `-port-12`. Previous radio settings were restored after testing.
+- **Live overlay.** Port 02 locked and displayed one cyan overlay labeled 02 beside the drawn socket, over its printed number. The box missed the socket center, consistent with T01-F2. Port 12 reached target mode, then the existing overlay label-drawing crash prevented the live highlight check. Logcat at 20:12:53.280 IST reports `java.lang.IllegalArgumentException: maxHeight(-37) must be >= than minHeight(0)` from `PortOverlayCanvas` at `WorkspaceScreen.kt:640`. Resolve T01-F1 before repeating live rendering and verify socket alignment under T04. [Overlay drawing](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L640)
+- **Fallback and existing entry.** The seeded `Projector` result opened port 12 and reported missing or unusable reference assets with AR disabled and the blueprint and Port Matrix visible. Opening `T01Panel1736` from Home still showed the reference and 22-port matrix in panel-wide mode. A missing port was not staged on the handset. The working-copy implementation checks for the exact port in the selected panel before starting AR.
+
+### T03 retest after the T01-F1 guard
+
+- **Target identity and rendering.** `T01West1736w` opened target 02 and `T01East1736` opened target 12 with one **Locate in camera** tap from each Port Detail. Each live screenshot showed exactly one cyan target box, labeled for the selected port, after lock. The port 12 process stayed alive at lock without the original exception. Home still opened panel-wide mode with multiple overlays.
+- **Alignment.** The port 02 and 12 boxes both landed on or beside the printed numbers and missed the centers of the drawn sockets. T04 owns the box alignment and 10 alternating socket-center checks. No real panel was used.
+
+### T03 retest with the T04 grid
+
+- **One-tap route and exact target.** On the Samsung SM-A556E (Android 17), in airplane mode with Wi-Fi off, searched `T04West2129` and `T04East2129`. They resolved to the same saved panel, `T04Panel2129`, and ports 02 and 12 respectively. Each Port Detail opened its own target mode with one **Locate in camera** tap. A locked view showed one live highlight on the requested socket. The Home panel card still opened the panel-wide reference and 24-port matrix. T04 records the socket-center trials.
+- **Unavailable states.** Searched the seeded `Projector` destination and tapped **Locate in camera** on port 12. The blueprint and matrix stayed available, and the missing-reference message and disabled AR control appeared without live camera or highlight. Temporarily revoked camera permission for target 02 on the captured panel. Workspace showed the permission message, saved reference, and ports with AR disabled. Restored camera permission after the check.
+- **Missing target.** `MissingTargetPortTest` on the handset inserted a disposable panel with port 01, opened Workspace with the missing ID ending in `-port-02`, and verified **Target port unavailable**, a disabled AR control, and no substitution of port 01. It deleted the disposable panel afterward. This case used direct Workspace arguments because the app's normal flow opens an existing record. [Handset regression](../app/src/androidTest/java/com/patchgraph/ui/workspace/MissingTargetPortTest.kt)
 
 ## T04 · Verify socket alignment and recover from unusable OCR
 

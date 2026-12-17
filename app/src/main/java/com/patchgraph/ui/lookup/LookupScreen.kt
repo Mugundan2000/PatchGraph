@@ -85,7 +85,8 @@ fun LookupScreen(
     container: AppContainer,
     panelId: String,
     portId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onLocate: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -218,6 +219,10 @@ fun LookupScreen(
                         color = activeColor
                     )
                 }
+            }
+
+            OutlinedButton(onClick = onLocate, modifier = Modifier.fillMaxWidth()) {
+                Text("Locate in camera")
             }
 
             // Offline Voice + SLM / Regex Command Assistant
