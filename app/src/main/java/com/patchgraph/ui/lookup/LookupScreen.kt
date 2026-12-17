@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.patchgraph.ai.GraphJsonParser
 import com.patchgraph.AppContainer
 import com.patchgraph.data.db.ConnectionStatus
 import com.patchgraph.data.db.MaintenanceLogEntity
@@ -141,10 +142,17 @@ fun LookupScreen(
 
     val applyParsedCommand: (String) -> Unit = { transcript ->
         scope.launch {
+            val openPort = portDetail?.port?.label ?: return@launch
             val parsed = container.patchSlmEngine.parsePortCommand(
                 transcript = transcript,
-                defaultPortLabel = portDetail?.port?.label
+                defaultPortLabel = openPort
             )
+            val mismatch = GraphJsonParser.mismatchedPort(openPort, transcript, parsed.portLabel)
+            if (mismatch != null) {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar("Command names port $mismatch. Port $openPort is open.")
+                return@launch
+            }
             parsed.destination?.let { destination = it }
             parsed.cableTag?.let { cableTag = it }
             parsed.status?.let { status = it }

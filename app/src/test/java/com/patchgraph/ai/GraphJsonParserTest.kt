@@ -8,6 +8,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GraphJsonParserTest {
+    @Test
+    fun commandPortMustMatchTheOpenRecord() {
+        val matching = "Port 2 goes to Bench Alpha tag B-02"
+        val mismatched = "Port 12 goes to Bench Alpha tag B-12"
+        val omitted = "Goes to Bench Alpha tag B-02"
+        assertNull(GraphJsonParser.mismatchedPort("02", matching, GraphJsonParser.parse(matching).portLabel))
+        assertEquals("12", GraphJsonParser.mismatchedPort("02", mismatched, "02"))
+        assertNull(GraphJsonParser.mismatchedPort("02", omitted, GraphJsonParser.parse(omitted).portLabel))
+        assertEquals("12", GraphJsonParser.mismatchedPort("02", omitted, GraphJsonParser.parse("""{"portLabel":"12"}""").portLabel))
+        assertEquals("12", GraphJsonParser.mismatchedPort("02", "$matching and port 12", "02"))
+        assertEquals("102", GraphJsonParser.mismatchedPort("10", "Port 102 goes to Bench Alpha", "10"))
+        assertNull(GraphJsonParser.mismatchedPort("Rack 2", omitted, "Rack 2"))
+        assertEquals("02", GraphJsonParser.mismatchedPort("Rack 2", omitted, "02"))
+    }
+
 
     @Test
     fun parse_validJsonObject_extractsAllFields() {

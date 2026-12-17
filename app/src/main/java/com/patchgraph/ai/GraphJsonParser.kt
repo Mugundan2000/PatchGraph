@@ -27,7 +27,8 @@ object GraphJsonParser {
         isLenient = true
     }
 
-    private val PORT_REGEX = Regex("""\b(?:port|p)\s*#?\s*0?([1-9][0-9]?)\b""", RegexOption.IGNORE_CASE)
+    private val PORT_REGEX = Regex("""\b(?:port|p)\s*#?\s*([0-9]+)\b""", RegexOption.IGNORE_CASE)
+    private val NUMERIC_PORT_LABEL = Regex("""(?:port|p)?\s*#?\s*([0-9]+)""", RegexOption.IGNORE_CASE)
     private val TAG_REGEX = Regex(
         """\b(?:cable\s*tag|tag|cable)\s*(?:is|:|#)?\s*([A-Za-z0-9][A-Za-z0-9_-]{1,31})\b""",
         RegexOption.IGNORE_CASE
@@ -69,7 +70,7 @@ object GraphJsonParser {
         val statusRaw = obj.firstString("status", "state")
         val noteRaw = obj.firstString("maintenanceNote", "maintenance_note", "note", "issue")
 
-        val normalizedPort = portRaw?.let(::normalizePortLabel)
+        val normalizedPort = portRaw?.let { normalizePortLabel(it) ?: it }
         val normalizedStatus = statusRaw?.let(::normalizeStatus)
 
         if (normalizedPort == null && destRaw == null && tagRaw == null &&
@@ -89,7 +90,7 @@ object GraphJsonParser {
     }
 
     internal fun parseWithRegexFallback(transcript: String): ParsedPortUpdate {
-        val portLabel = PORT_REGEX.find(transcript)?.groupValues?.getOrNull(1)?.let(::normalizePortLabel)
+        val portLabel = PORT_REGEX.find(transcript)?.groupValues?.get(1)?.let { normalizePortLabel(it) ?: it }
         val cableTag = TAG_REGEX.find(transcript)?.groupValues?.getOrNull(1)?.trim()
         val destination = DEST_REGEX.find(transcript)?.groupValues?.getOrNull(1)?.trim()?.trimEnd(',', '.')
         val status = inferStatusFromText(transcript)
@@ -114,11 +115,18 @@ object GraphJsonParser {
     }
 
     fun normalizePortLabel(raw: String): String? {
-        val digits = Regex("""0*([1-9][0-9]?)""").find(raw.trim())?.groupValues?.getOrNull(1)
-            ?: return null
+        val digits = NUMERIC_PORT_LABEL.matchEntire(raw.trim())?.groupValues?.get(1) ?: return null
         val number = digits.toIntOrNull() ?: return null
         if (number !in 1..96) return null
         return number.toString().padStart(2, '0')
+    }
+
+    fun mismatchedPort(openPort: String, transcript: String, parsedPort: String? = null): String? {
+        val openLabel = normalizePortLabel(openPort) ?: openPort
+        val explicitLabels = PORT_REGEX.findAll(transcript).map { it.groupValues[1] }
+        return (explicitLabels + listOfNotNull(parsedPort)).firstOrNull { label ->
+            !(normalizePortLabel(label) ?: label).equals(openLabel, ignoreCase = true)
+        }
     }
 
     fun normalizeStatus(raw: String): String? {

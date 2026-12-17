@@ -136,10 +136,18 @@ Ten of ten lookups covered the correct center, with zero wrong sockets. No targe
 
 ## T07 · Reject commands that name a different port
 
-- **Requirements** R2-06, R2-07. **Dependencies** T01. May run independently of T04–T06. **Status** Pending physical-device check.
+- **Requirements** R2-06, R2-07. **Dependencies** T01. May run independently of T04–T06. **Status** Typed wrong-port protection passed on the Samsung. Voice and live LiteRT-LM qualification remain pending under T08.
 - **Scope.** Apply the target check before parsed fields change on screen. Cover typed and dictated commands and both parser paths. Preserve direct manual entry and explicit save.
 - **Pass criteria.** With port 08 open, a command naming port 12 shows a mismatch and leaves both stored records and the current form intact. A matching or omitted port label allows review, and saving writes only to the intended open port. Use equivalent valid labels on the chosen fixture.
 - **Evidence.** Save before and after field values and destination search results for mismatch, match, and omitted-label cases. Record which parser path each trial exercised. [Parser output application](../app/src/main/java/com/patchgraph/ui/lookup/LookupScreen.kt#L141) · [Connection save](../app/src/main/java/com/patchgraph/ui/lookup/LookupScreen.kt#L391)
+
+### T07 verification record for December 17, 2026
+
+- **Guard.** Port Detail checks explicit numeric labels in the command and the parsed label before changing any form fields. Supported numeric labels such as `8` and `08` compare equally. The mismatch message identifies the named port and the open port. Typed and dictated input share this check and saving remains explicit.
+- **Build and tests.** Eight focused JVM tests passed, including equivalent, mismatched, omitted, additional, and out-of-range labels and a representative JSON result. One incremental debug build succeeded. APK SHA-256 `1fa7f75cc9a3d7c2c0211d4bb47fd05543c0b89a715ae10fca284b7721d65e8c`. The APK omits `android.permission.INTERNET`. The installed hash matched after a matching-certificate update. This local verification APK also contained the pending T05 workspace edits.
+- **Typed input.** On the Samsung SM-A556E (Android 17), with airplane mode on, Wi-Fi off, microphone access denied, and no model in PatchGraph's model directory, used unused port 08 on the laptop-screen fixture record `T04Panel2129`. `Port 8 goes to T07Review2129 tag T07-08` and the equivalent command with the port omitted populated the review fields through regex fallback. On the open port 08, `Port 12 goes to T07Wrong2129 tag T07-12` showed the mismatch and left the destination and tag unchanged. Room and the search index confirmed that parsing wrote neither record.
+- **Explicit save.** Manually edited the reviewed destination to `T07Saved2129` and tapped **Save Connection**. After relaunch, search returned port 08 on `T04Panel2129`. Port 12's existing `T04East2129` record and its last-updated timestamp stayed the same. Restored the phone's prior radio settings.
+- **Pending.** No dictation, handset LiteRT-LM inference, or speech-pack inventory was part of this run. Any voice or LiteRT-LM claim still requires T08 evidence.
 
 ## T08 · Qualify offline input and decide what to show
 
