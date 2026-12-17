@@ -40,6 +40,12 @@ Start with `app/build/outputs/apk/debug/app-debug.apk` from audited commit `1b5e
 
 Evidence from the run includes the Quick-Grid screenshot and PatchGraph-only Logcat excerpts for both crashes. T01 remains open for real-panel verification.
 
+### T01-F1 verification record
+
+- **Cause and fix.** `PortOverlayCanvas` sent projected label origins beyond the viewport to Compose's `drawText`. Compose subtracts the origin from the canvas size to measure text, producing negative constraints such as `maxHeight(-37)` on port 12. The shared label renderer now skips origins at or beyond the viewport edges. Projected rectangles and saved port geometry are unchanged. [Label renderer](../app/src/main/java/com/patchgraph/ui/workspace/PortOverlayLabel.kt)
+- **Regression and build.** On the Samsung SM-A556E (Android 17), `PortOverlayLabelTest` reproduced `maxHeight(-37)` and `maxWidth(-37)` before the guard. Both bitmap tests passed after the guard, including the in-frame label check. All 18 JVM tests passed, the debug APK built, and its packaged permissions omit `android.permission.INTERNET`. APK SHA-256 `fd5b9ba32a8c90877ee4b43127d683874e17e14a3540ae6978b9e95895c9f253` matched the in-place update used for the live tests. Saved records were preserved.
+- **Live rendering.** Passed on the laptop-screen fixture in airplane mode with Wi-Fi off. Both saved-target views reached lock and remained open with one target overlay each. Panel-wide mode showed multiple overlays at lock. When the fixture left the frame, the same process returned to `SEARCHING Y-PLANE ORB FEATURES` and cleared the live overlays. Logcat had no fatal exception or repeat of the original error for the two target and two panel-wide test processes. The phone's prior radio settings were restored. Physical-panel verification remains pending.
+
 ## T02 · Fix a reproduced cold-relaunch crash and verify the regression
 
 - **Requirements** R2-02, R2-03. **Dependencies** T01 and a reproduced failure. **Status** Passed on the Samsung with the T01 laptop-screen fixture. Physical-panel verification remains pending under T01.

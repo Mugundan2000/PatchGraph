@@ -74,13 +74,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -611,11 +608,10 @@ private fun PortOverlayCanvas(
                 size = Size(w, h),
                 style = Stroke(width = 1.8.dp.toPx())
             )
-            drawText(
+            drawPortOverlayLabel(
                 textMeasurer = textMeasurer,
                 text = item.label,
-                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx()),
-                style = TextStyle(color = TextPrimary, fontSize = 9.sp)
+                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx())
             )
         }
     }
