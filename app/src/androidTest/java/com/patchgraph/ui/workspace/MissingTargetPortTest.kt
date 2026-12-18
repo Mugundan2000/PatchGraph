@@ -45,10 +45,10 @@ class MissingTargetPortTest {
                 }
                 val unavailable = nodes.firstOrNull { it.text?.toString() == "Target port unavailable" }
                 assertNotNull("Missing target is explicitly unavailable. Visible text: ${nodes.mapNotNull { it.text }}", unavailable)
-                val ar = nodes.firstOrNull { it.text?.toString() == "AR UNAVAILABLE" }
+                val ar = nodes.firstOrNull { it.text?.toString() == "Camera unavailable" }
                 assertNotNull("AR control is present", ar)
                 assertFalse("AR control is disabled", ar!!.isEnabled && ar.parent?.isEnabled != false)
-                assertFalse("Existing port is not substituted", nodes.any { it.text?.toString() == "Target port 01" })
+                assertFalse("Existing port is not substituted", nodes.any { it.text?.toString() == "Port 01" })
             }
         } finally {
             runBlocking { app.container.panelRepository.deletePanel(panelId) }
