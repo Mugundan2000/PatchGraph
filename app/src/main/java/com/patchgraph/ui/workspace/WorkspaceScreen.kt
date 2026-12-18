@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -122,7 +123,8 @@ private data class ProjectedPortOverlay(
     val portId: String,
     val label: String,
     val status: String?,
-    val rect: RectF
+    val rect: RectF,
+    val otherPortCenters: List<Offset>? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,11 +173,13 @@ fun WorkspaceScreen(
 
     val targeted = targetPortId != null
     val targetLive = targeted && liveAlignmentEnabled && cameraAvailable
+    val targetLocked = targetLive && isOrbLocked &&
+        projectedOverlays.any { it.portId == targetPortId }
     var hasShownLock by remember(targetPortId, liveAlignmentEnabled, cameraAvailable) {
         mutableStateOf(false)
     }
-    LaunchedEffect(isOrbLocked, targetLive) {
-        if (targetLive && isOrbLocked) hasShownLock = true
+    LaunchedEffect(targetLocked) {
+        if (targetLocked) hasShownLock = true
     }
     val toggleLiveAlignment = {
         liveAlignmentEnabled = !liveAlignmentEnabled
@@ -342,7 +346,7 @@ fun WorkspaceScreen(
                 val trackingMessage = when {
                     availabilityMessage != null -> availabilityMessage
                     !liveAlignmentEnabled -> "Reference view"
-                    isOrbLocked -> "Locked"
+                    targetLocked -> "Locked"
                     hasShownLock -> "Tracking lost \u00b7 Point back at the panel"
                     else -> "Searching \u00b7 Aim at the panel"
                 }
@@ -355,7 +359,7 @@ fun WorkspaceScreen(
                     Text(
                         text = targetPort?.let { "Port ${it.label}" } ?: "Target port",
                         style = if (shortWindow) MaterialTheme.typography.titleLarge
-                            else MaterialTheme.typography.headlineSmall,
+                            else MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Column(
@@ -382,7 +386,7 @@ fun WorkspaceScreen(
                         text = trackingMessage,
                         modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (targetLive && isOrbLocked) MaterialTheme.colorScheme.primary
+                        color = if (targetLocked) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -508,7 +512,15 @@ fun WorkspaceScreen(
                                                                         portId = detail.port.portId,
                                                                         label = detail.port.label,
                                                                         status = detail.connection?.status,
-                                                                        rect = projected
+                                                                        rect = projected,
+                                                                        otherPortCenters = targetPortId?.let { selected ->
+                                                                            runCatching {
+                                                                                projectOtherPortCenters(
+                                                                                    smoothedMat, ports.orEmpty(), selected,
+                                                                                    p.imageWidth, p.imageHeight, effW, effH
+                                                                                )
+                                                                            }.getOrNull()
+                                                                        }
                                                                     )
                                                                 }
                                                             } finally {
@@ -552,7 +564,7 @@ fun WorkspaceScreen(
                         }
                     )
 
-                    if (projectedOverlays.isNotEmpty()) {
+                    if (projectedOverlays.isNotEmpty() && (!targeted || targetLocked)) {
                         val overlayModifier = if (frameAspectRatio > containerAspect) {
                             Modifier
                                 .fillMaxWidth()
@@ -567,6 +579,7 @@ fun WorkspaceScreen(
                                 overlays = projectedOverlays,
                                 isLocked = isOrbLocked,
                                 textMeasurer = textMeasurer,
+                                targetPortId = targetPortId,
                                 onPortTap = { portId -> onPortClick(panelId, portId) }
                             )
                         }
@@ -707,6 +720,7 @@ private fun PortOverlayCanvas(
     overlays: List<ProjectedPortOverlay>,
     isLocked: Boolean,
     textMeasurer: TextMeasurer,
+    targetPortId: String? = null,
     onPortTap: (String) -> Unit
 ) {
     Canvas(
@@ -729,6 +743,19 @@ private fun PortOverlayCanvas(
         for (item in overlays) {
             val left = item.rect.left * size.width
             val top = item.rect.top * size.height
+            if (targetPortId != null) {
+                if (isLocked && item.portId == targetPortId) {
+                    drawTargetPortIndicator(
+                        rect = Rect(left, top, item.rect.right * size.width, item.rect.bottom * size.height),
+                        label = item.label,
+                        textMeasurer = textMeasurer,
+                        otherCenters = item.otherPortCenters?.map {
+                            Offset(it.x * size.width, it.y * size.height)
+                        }
+                    )
+                }
+                continue
+            }
             val w = (item.rect.width() * size.width).coerceAtLeast(12f)
             val h = (item.rect.height() * size.height).coerceAtLeast(12f)
             val color = if (isLocked) LockCyan else statusColor(item.status)
