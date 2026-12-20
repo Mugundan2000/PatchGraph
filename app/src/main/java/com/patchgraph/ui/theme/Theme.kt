@@ -3,29 +3,36 @@ package com.patchgraph.ui.theme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
 
 private val PatchGraphDarkColorScheme = darkColorScheme(
-    primary = LockCyan,
-    onPrimary = Color(0xFF002026),
-    primaryContainer = Color(0xFF004F58),
-    onPrimaryContainer = LockCyan,
+    primary = AccentPrimary,
+    onPrimary = OnAccentPrimary,
+    primaryContainer = LockCyanContainer,
+    onPrimaryContainer = OnLockCyanContainer,
     secondary = StatusActiveGreen,
-    onSecondary = Color(0xFF00210E),
+    onSecondary = OnStatusActiveGreen,
+    secondaryContainer = StatusActiveContainer,
+    onSecondaryContainer = StatusActiveGreen,
     tertiary = StatusPendingAmber,
-    onTertiary = Color(0xFF261900),
+    onTertiary = OnStatusPendingAmber,
+    tertiaryContainer = StatusPendingContainer,
+    onTertiaryContainer = StatusPendingAmber,
     error = StatusFaultyRed,
-    onError = Color(0xFF2E0000),
+    onError = OnStatusFaultyRed,
+    errorContainer = StatusFaultyContainer,
+    onErrorContainer = StatusFaultyRed,
     background = CharcoalBackground,
     onBackground = TextPrimary,
     surface = CharcoalSurface,
     onSurface = TextPrimary,
     surfaceVariant = CharcoalSurfaceElevated,
     onSurfaceVariant = TextSecondary,
+    surfaceContainerLowest = CharcoalSurface,
     surfaceContainer = CharcoalSurfaceElevated,
     surfaceContainerHigh = CharcoalSurfaceHigh,
+    surfaceContainerHighest = CharcoalSurfaceHighest,
     outline = CharcoalOutline,
-    outlineVariant = CharcoalOutline
+    outlineVariant = CharcoalOutlineSubtle
 )
 
 @Composable
@@ -35,6 +42,7 @@ fun PatchGraphTheme(
     MaterialTheme(
         colorScheme = PatchGraphDarkColorScheme,
         typography = PatchGraphTypography,
+        shapes = PatchGraphShapes,
         content = content
     )
 }

@@ -14,44 +14,53 @@ import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -64,25 +73,32 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -91,16 +107,27 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.patchgraph.AppContainer
 import com.patchgraph.data.db.PanelEntity
 import com.patchgraph.data.db.PortEntity
+import com.patchgraph.ui.components.OverlayStatusPill
+import com.patchgraph.ui.components.PatchGraphDefaults
+import com.patchgraph.ui.components.SectionHeader
 import com.patchgraph.ui.components.VisionTelemetryState
+import com.patchgraph.ui.theme.AccentPrimary
 import com.patchgraph.ui.theme.CharcoalBackground
 import com.patchgraph.ui.theme.CharcoalOutline
+import com.patchgraph.ui.theme.CharcoalOutlineSubtle
 import com.patchgraph.ui.theme.CharcoalSurface
-import com.patchgraph.ui.theme.LockCyan
-import com.patchgraph.ui.theme.StatusActiveGreen
+import com.patchgraph.ui.theme.CharcoalSurfaceElevated
+import com.patchgraph.ui.theme.CharcoalSurfaceHigh
+import com.patchgraph.ui.theme.GlassScrimHeavy
+import com.patchgraph.ui.theme.PatchGraphMotion
+import com.patchgraph.ui.theme.PatchGraphSpacing
+import com.patchgraph.ui.theme.PillShape
 import com.patchgraph.ui.theme.StatusFaultyRed
 import com.patchgraph.ui.theme.StatusPendingAmber
+import com.patchgraph.ui.theme.StatusPendingContainer
 import com.patchgraph.ui.theme.TextPrimary
 import com.patchgraph.ui.theme.TextSecondary
+import com.patchgraph.ui.theme.livingPressScale
 import com.patchgraph.vision.PortGridGenerator
 import com.patchgraph.vision.QuickGridConfig
 import com.patchgraph.vision.RecognizedPortLabel
@@ -117,7 +144,7 @@ private data class CapturedDraft(
     val ocrLabels: List<RecognizedPortLabel>
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun OnboardScreen(
     container: AppContainer,
@@ -150,14 +177,15 @@ fun OnboardScreen(
 
     var panelName by remember { mutableStateOf("") }
     var panelLocation by remember { mutableStateOf("") }
+    var metadataExpanded by remember { mutableStateOf(false) }
     var isProcessing by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf("Align patch panel inside frame") }
-    var analyzedFrames by remember { mutableIntStateOf(0) }
 
     var draft by remember { mutableStateOf<CapturedDraft?>(null) }
     var gridConfig by remember { mutableStateOf(QuickGridConfig()) }
     var editablePorts by remember { mutableStateOf<List<PortEntity>>(emptyList()) }
-    var editingPort by remember { mutableStateOf<PortEntity?>(null) }
+    var customLabelsByIndex by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var editingPortIndex by remember { mutableStateOf<Int?>(null) }
     var renameText by remember { mutableStateOf("") }
 
     val imageCapture = remember {
@@ -173,43 +201,73 @@ fun OnboardScreen(
         }
     }
 
-    editingPort?.let { target ->
+    val regeneratePorts: (String, QuickGridConfig, Map<Int, String>) -> List<PortEntity> =
+        { panelId, config, preserved ->
+            PortGridGenerator.generatePorts(panelId, config).mapIndexed { index, port ->
+                val custom = preserved[index]
+                if (custom != null) port.copy(label = custom) else port
+            }
+        }
+
+    val activeEditIndex = editingPortIndex
+    val activeEditPort = activeEditIndex?.let { editablePorts.getOrNull(it) }
+    if (activeEditIndex != null && activeEditPort != null) {
         AlertDialog(
-            onDismissRequest = { editingPort = null },
-            containerColor = CharcoalSurface,
-            title = { Text("Rename Port ${target.label}", color = LockCyan) },
+            onDismissRequest = { editingPortIndex = null },
+            shape = MaterialTheme.shapes.extraLarge,
+            containerColor = CharcoalSurfaceHigh,
+            title = {
+                Text(
+                    text = "Rename port ${activeEditPort.label}",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = TextPrimary
+                )
+            },
             text = {
                 OutlinedTextField(
                     value = renameText,
                     onValueChange = { renameText = it },
                     singleLine = true,
-                    label = { Text("Port Label") },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LockCyan,
-                        unfocusedBorderColor = CharcoalOutline,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary
-                    )
+                    label = { Text("Port label") },
+                    shape = MaterialTheme.shapes.medium,
+                    colors = PatchGraphDefaults.textFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
                 )
             },
             confirmButton = {
-                TextButton(
+                val applyInteraction = remember { MutableInteractionSource() }
+                Button(
                     onClick = {
                         val updated = renameText.trim()
                         if (updated.isNotEmpty()) {
-                            editablePorts = editablePorts.map {
-                                if (it.portId == target.portId) it.copy(label = updated) else it
+                            customLabelsByIndex = customLabelsByIndex + (activeEditIndex to updated)
+                            editablePorts = editablePorts.mapIndexed { idx, port ->
+                                if (idx == activeEditIndex) port.copy(label = updated) else port
                             }
                         }
-                        editingPort = null
-                    }
+                        editingPortIndex = null
+                    },
+                    shape = PillShape,
+                    colors = PatchGraphDefaults.primaryButtonColors(),
+                    interactionSource = applyInteraction,
+                    modifier = Modifier
+                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                        .livingPressScale(applyInteraction)
                 ) {
-                    Text("APPLY", color = LockCyan)
+                    Text("Apply", style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { editingPort = null }) {
-                    Text("CANCEL", color = TextSecondary)
+                TextButton(
+                    onClick = { editingPortIndex = null },
+                    shape = PillShape,
+                    modifier = Modifier.heightIn(min = PatchGraphSpacing.minTouchTarget)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextSecondary
+                    )
                 }
             }
         )
@@ -221,13 +279,18 @@ fun OnboardScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (draft == null) "ONBOARD PANEL" else "QUICK-GRID PORT EDITOR",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = LockCyan
+                        text = if (draft == null) "Onboard panel" else "Map ports",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(PatchGraphSpacing.minTouchTarget)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -235,7 +298,7 @@ fun OnboardScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CharcoalSurface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = CharcoalBackground)
             )
         }
     ) { innerPadding ->
@@ -246,140 +309,212 @@ fun OnboardScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = PatchGraphSpacing.lg, vertical = PatchGraphSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.md)
             ) {
-                OutlinedTextField(
-                    value = panelName,
-                    onValueChange = { panelName = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Panel Name (e.g. Lab 3 Rack A)") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LockCyan,
-                        unfocusedBorderColor = CharcoalOutline,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedLabelColor = LockCyan,
-                        unfocusedLabelColor = TextSecondary
-                    )
-                )
-
-                OutlinedTextField(
-                    value = panelLocation,
-                    onValueChange = { panelLocation = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Location / Rack") },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LockCyan,
-                        unfocusedBorderColor = CharcoalOutline,
-                        focusedTextColor = TextPrimary,
-                        unfocusedTextColor = TextPrimary,
-                        focusedLabelColor = LockCyan,
-                        unfocusedLabelColor = TextSecondary
-                    )
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .background(CharcoalSurface, RoundedCornerShape(12.dp))
+                // Collapsible metadata card so typing never crushes the CameraX preview
+                Surface(
+                    color = CharcoalSurfaceElevated,
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, Color(0xFF26262A)),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (hasCameraPermission) {
-                        AndroidView(
-                            modifier = Modifier.fillMaxSize(),
-                            factory = { ctx ->
-                                val previewView = PreviewView(ctx)
-                                val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                                providerFuture.addListener(
-                                    {
-                                        val cameraProvider = providerFuture.get()
-                                        val preview = Preview.Builder().build().apply {
-                                            surfaceProvider = previewView.surfaceProvider
-                                        }
-                                        val imageAnalysis = ImageAnalysis.Builder()
-                                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                            .build()
-                                            .apply {
-                                                setAnalyzer(analysisExecutor) { proxy ->
-                                                    previewView.post { analyzedFrames++ }
-                                                    proxy.close()
-                                                }
-                                            }
-
-                                        cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(
-                                            lifecycleOwner,
-                                            CameraSelector.DEFAULT_BACK_CAMERA,
-                                            preview,
-                                            imageCapture,
-                                            imageAnalysis
-                                        )
-                                    },
-                                    ContextCompat.getMainExecutor(ctx)
-                                )
-                                previewView
-                            }
-                        )
-
+                    Column {
                         Surface(
-                            color = CharcoalBackground.copy(alpha = 0.78f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, LockCyan),
+                            onClick = { metadataExpanded = !metadataExpanded },
+                            color = Color.Transparent,
+                            shape = MaterialTheme.shapes.large,
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(10.dp)
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .semantics {
+                                    stateDescription = if (metadataExpanded) "Expanded" else "Collapsed"
+                                }
                         ) {
-                            Text(
-                                text = "LIVE CAMERAX • FRAMES $analyzedFrames",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = LockCyan,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(24.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "Camera permission is required to capture a reference patch panel.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = StatusFaultyRed
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Button(
-                                onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = LockCyan,
-                                    contentColor = CharcoalBackground
-                                )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = PatchGraphSpacing.lg, vertical = PatchGraphSpacing.md),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm)
                             ) {
-                                Text("GRANT CAMERA PERMISSION")
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = panelName.ifBlank { "Panel details" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = panelLocation.ifBlank { "Optional · Tap to set name & location" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (metadataExpanded) {
+                                        Icons.Default.KeyboardArrowUp
+                                    } else {
+                                        Icons.Default.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                    tint = TextSecondary
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(
+                            visible = metadataExpanded,
+                            enter = expandVertically(animationSpec = PatchGraphMotion.expandSpring()),
+                            exit = shrinkVertically(animationSpec = PatchGraphMotion.expandSpring())
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        start = PatchGraphSpacing.lg,
+                                        end = PatchGraphSpacing.lg,
+                                        bottom = PatchGraphSpacing.lg
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm)
+                            ) {
+                                OutlinedTextField(
+                                    value = panelName,
+                                    onValueChange = { panelName = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Panel name (e.g. Lab 3 Rack A)") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = PatchGraphDefaults.textFieldColors()
+                                )
+
+                                OutlinedTextField(
+                                    value = panelLocation,
+                                    onValueChange = { panelLocation = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    label = { Text("Location / rack") },
+                                    singleLine = true,
+                                    shape = MaterialTheme.shapes.medium,
+                                    colors = PatchGraphDefaults.textFieldColors()
+                                )
                             }
                         }
                     }
+                }
 
-                    if (isProcessing) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(CharcoalBackground.copy(alpha = 0.72f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                CircularProgressIndicator(color = LockCyan)
-                                Spacer(modifier = Modifier.height(12.dp))
+                // Rounded CameraX Preview Container
+                Surface(
+                    color = CharcoalSurface,
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, Color(0xFF26262A)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = true)
+                        .heightIn(min = 320.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(MaterialTheme.shapes.large)
+                    ) {
+                        if (hasCameraPermission) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    val previewView = PreviewView(ctx)
+                                    val providerFuture = ProcessCameraProvider.getInstance(ctx)
+                                    providerFuture.addListener(
+                                        {
+                                            val cameraProvider = providerFuture.get()
+                                            val preview = Preview.Builder().build().apply {
+                                                surfaceProvider = previewView.surfaceProvider
+                                            }
+                                            val imageAnalysis = ImageAnalysis.Builder()
+                                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                                .build()
+                                                .apply {
+                                                    setAnalyzer(analysisExecutor) { proxy ->
+                                                        proxy.close()
+                                                    }
+                                                }
+
+                                            cameraProvider.unbindAll()
+                                            cameraProvider.bindToLifecycle(
+                                                lifecycleOwner,
+                                                CameraSelector.DEFAULT_BACK_CAMERA,
+                                                preview,
+                                                imageCapture,
+                                                imageAnalysis
+                                            )
+                                        },
+                                        ContextCompat.getMainExecutor(ctx)
+                                    )
+                                    previewView
+                                }
+                            )
+
+                            OverlayStatusPill(
+                                text = if (isProcessing) "Processing…" else "Ready to capture",
+                                isActive = !isProcessing,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(PatchGraphSpacing.md)
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(PatchGraphSpacing.xl),
+                                verticalArrangement = Arrangement.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
                                 Text(
-                                    text = statusMessage,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = TextPrimary
+                                    text = "Camera permission is required to capture a reference patch panel.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = StatusFaultyRed
                                 )
+                                Spacer(modifier = Modifier.height(PatchGraphSpacing.md))
+                                val grantInteraction = remember { MutableInteractionSource() }
+                                Button(
+                                    onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                                    shape = PillShape,
+                                    colors = PatchGraphDefaults.primaryButtonColors(),
+                                    interactionSource = grantInteraction,
+                                    modifier = Modifier
+                                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                        .livingPressScale(grantInteraction)
+                                ) {
+                                    Text(
+                                        text = "Grant camera permission",
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isProcessing) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(GlassScrimHeavy),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.md)
+                                ) {
+                                    CircularProgressIndicator(color = AccentPrimary)
+                                    Text(
+                                        text = statusMessage,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = TextPrimary
+                                    )
+                                }
                             }
                         }
                     }
@@ -388,9 +523,10 @@ fun OnboardScreen(
                 Text(
                     text = statusMessage,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = StatusActiveGreen
+                    color = TextSecondary
                 )
 
+                val captureInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         if (!hasCameraPermission || isProcessing) return@Button
@@ -445,6 +581,7 @@ fun OnboardScreen(
                                                 emptyList()
                                             }
 
+                                            customLabelsByIndex = emptyMap()
                                             draft = CapturedDraft(
                                                 panelId = panelId,
                                                 bitmap = bitmap,
@@ -453,7 +590,7 @@ fun OnboardScreen(
                                                 ocrLabels = ocrLabels
                                             )
                                             editablePorts = PortGridGenerator.generatePorts(panelId, gridConfig)
-                                            statusMessage = "Captured ($kpCount ORB keypoints). Adjust Quick-Grid or tap ports to rename."
+                                            statusMessage = "Captured ($kpCount ORB keypoints). Fit grid or tap ports to rename."
                                         }.onFailure { err ->
                                             statusMessage = "Capture failed: ${err.message}"
                                         }
@@ -471,214 +608,359 @@ fun OnboardScreen(
                         )
                     },
                     enabled = hasCameraPermission && !isProcessing,
+                    shape = PillShape,
+                    colors = PatchGraphDefaults.primaryButtonColors(),
+                    interactionSource = captureInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LockCyan,
-                        contentColor = CharcoalBackground
-                    ),
-                    shape = RoundedCornerShape(10.dp)
+                        .heightIn(min = PatchGraphSpacing.primaryCtaHeight)
+                        .livingPressScale(captureInteraction)
                 ) {
-                    Icon(imageVector = Icons.Default.CameraAlt, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(PatchGraphSpacing.sm))
                     Text(
-                        text = "CAPTURE & OPEN QUICK-GRID",
-                        style = MaterialTheme.typography.labelMedium
+                        text = "Capture & open grid",
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }
         } else {
-            var showOcrLabels by remember(currentDraft.panelId) { mutableStateOf(true) }
             // Quick-Grid Port Editor Phase
+            var showOcrLabels by remember(currentDraft.panelId) { mutableStateOf(true) }
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(horizontal = PatchGraphSpacing.lg, vertical = PatchGraphSpacing.md),
+                verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.md)
             ) {
-                Surface(
-                    color = CharcoalSurface,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, LockCyan.copy(alpha = 0.5f))
-                ) {
-                    Text(
-                        text = "Ports: ${editablePorts.size} • Fit the grid to the sockets, then tap a box to rename it.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = LockCyan,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp)
-                    )
-                }
-
-                if (currentDraft.ocrLabels.isNotEmpty()) {
-                    FilterChip(
-                        selected = showOcrLabels,
-                        onClick = { showOcrLabels = !showOcrLabels },
-                        label = { Text("OCR numbering hints (${currentDraft.ocrLabels.size})") }
-                    )
-                }
+                Text(
+                    text = "Fit the grid to the sockets, then tap any box to rename it. Custom names are kept when resizing.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = TextSecondary
+                )
 
                 val aspect = (currentDraft.bitmap.width.toFloat() / currentDraft.bitmap.height.coerceAtLeast(1))
                     .coerceIn(0.6f, 2.2f)
-                Box(
+                Surface(
+                    color = CharcoalSurface,
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, Color(0xFF26262A)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(aspect)
-                        .background(CharcoalSurface, RoundedCornerShape(12.dp))
                 ) {
-                    Image(
-                        bitmap = currentDraft.bitmap.asImageBitmap(),
-                        contentDescription = "Captured Panel",
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize()
-                    )
-
-                    Canvas(
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .clipToBounds()
-                            .pointerInput(editablePorts) {
-                                detectTapGestures { offset ->
-                                    val nx = offset.x / size.width
-                                    val ny = offset.y / size.height
-                                    val hit = editablePorts.firstOrNull { port ->
-                                        nx in port.normX..(port.normX + port.normW) &&
-                                            ny in port.normY..(port.normY + port.normH)
-                                    }
-                                    if (hit != null) {
-                                        editingPort = hit
-                                        renameText = hit.label
+                            .clip(MaterialTheme.shapes.large)
+                    ) {
+                        Image(
+                            bitmap = currentDraft.bitmap.asImageBitmap(),
+                            contentDescription = "Captured panel",
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clipToBounds()
+                                .pointerInput(editablePorts) {
+                                    detectTapGestures { offset ->
+                                        val nx = offset.x / size.width
+                                        val ny = offset.y / size.height
+                                        val hitIndex = editablePorts.indexOfFirst { port ->
+                                            nx in port.normX..(port.normX + port.normW) &&
+                                                ny in port.normY..(port.normY + port.normH)
+                                        }
+                                        if (hitIndex >= 0) {
+                                            editingPortIndex = hitIndex
+                                            renameText = editablePorts[hitIndex].label
+                                        }
                                     }
                                 }
+                        ) {
+                            for (port in editablePorts) {
+                                val left = port.normX * size.width
+                                val top = port.normY * size.height
+                                val w = port.normW * size.width
+                                val h = port.normH * size.height
+                                drawRect(
+                                    color = AccentPrimary.copy(alpha = 0.14f),
+                                    topLeft = Offset(left, top),
+                                    size = Size(w, h)
+                                )
+                                drawRect(
+                                    color = AccentPrimary,
+                                    topLeft = Offset(left, top),
+                                    size = Size(w, h),
+                                    style = Stroke(width = 1.8.dp.toPx())
+                                )
+                                drawBackedLabel(
+                                    textMeasurer = textMeasurer,
+                                    text = port.label,
+                                    textColor = TextPrimary,
+                                    origin = Offset(left + 2.dp.toPx(), top + 2.dp.toPx())
+                                )
                             }
+                            if (showOcrLabels) {
+                                for (hint in currentDraft.ocrLabels) {
+                                    drawBackedLabel(
+                                        textMeasurer = textMeasurer,
+                                        text = hint.label,
+                                        textColor = StatusPendingAmber,
+                                        origin = Offset(
+                                            hint.normX * size.width,
+                                            hint.normY * size.height
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        OverlayStatusPill(
+                            text = "${editablePorts.size} ports",
+                            isActive = true,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(PatchGraphSpacing.sm)
+                        )
+                    }
+                }
+
+                // Matte graphite controls card
+                Surface(
+                    color = CharcoalSurfaceElevated,
+                    shape = MaterialTheme.shapes.large,
+                    border = BorderStroke(1.dp, Color(0xFF26262A)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(PatchGraphSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.md)
                     ) {
-                        for (port in editablePorts) {
-                            val left = port.normX * size.width
-                            val top = port.normY * size.height
-                            val w = port.normW * size.width
-                            val h = port.normH * size.height
-                            drawRect(
-                                color = LockCyan.copy(alpha = 0.2f),
-                                topLeft = Offset(left, top),
-                                size = Size(w, h)
-                            )
-                            drawRect(
-                                color = LockCyan,
-                                topLeft = Offset(left, top),
-                                size = Size(w, h),
-                                style = Stroke(width = 2.dp.toPx())
-                            )
-                            drawText(
-                                textLayoutResult = textMeasurer.measure(port.label, TextStyle(color = TextPrimary, fontSize = 10.sp)),
-                                topLeft = Offset(left + 2.dp.toPx(), top + 2.dp.toPx())
+                        SectionHeader(
+                            title = "Grid layout",
+                            count = editablePorts.size
+                        )
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm)
+                        ) {
+                            listOf(1, 2).forEach { rows ->
+                                val selected = gridConfig.rows == rows
+                                val chipInteraction = remember { MutableInteractionSource() }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        val next = gridConfig.copy(rows = rows)
+                                        gridConfig = next
+                                        editablePorts = regeneratePorts(
+                                            currentDraft.panelId,
+                                            next,
+                                            customLabelsByIndex
+                                        )
+                                    },
+                                    shape = PillShape,
+                                    interactionSource = chipInteraction,
+                                    modifier = Modifier
+                                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                        .livingPressScale(chipInteraction),
+                                    label = {
+                                        Text(
+                                            text = "$rows ${if (rows > 1) "rows" else "row"}",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    },
+                                    colors = PatchGraphDefaults.filterChipColors(),
+                                    border = PatchGraphDefaults.filterChipBorder(selected = selected)
+                                )
+                            }
+                            listOf(8, 12, 24).forEach { cols ->
+                                val selected = gridConfig.colsPerRow == cols
+                                val chipInteraction = remember { MutableInteractionSource() }
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        val next = gridConfig.copy(colsPerRow = cols)
+                                        gridConfig = next
+                                        editablePorts = regeneratePorts(
+                                            currentDraft.panelId,
+                                            next,
+                                            customLabelsByIndex
+                                        )
+                                    },
+                                    shape = PillShape,
+                                    interactionSource = chipInteraction,
+                                    modifier = Modifier
+                                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                        .livingPressScale(chipInteraction),
+                                    label = {
+                                        Text(
+                                            text = "$cols/row",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    },
+                                    colors = PatchGraphDefaults.filterChipColors(),
+                                    border = PatchGraphDefaults.filterChipBorder(selected = selected)
+                                )
+                            }
+                            if (currentDraft.ocrLabels.isNotEmpty()) {
+                                val ocrInteraction = remember { MutableInteractionSource() }
+                                FilterChip(
+                                    selected = showOcrLabels,
+                                    onClick = { showOcrLabels = !showOcrLabels },
+                                    shape = PillShape,
+                                    interactionSource = ocrInteraction,
+                                    modifier = Modifier
+                                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                        .livingPressScale(ocrInteraction),
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Visibility,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "OCR hints (${currentDraft.ocrLabels.size})",
+                                            style = MaterialTheme.typography.labelLarge
+                                        )
+                                    },
+                                    colors = PatchGraphDefaults.filterChipColors(
+                                        selectedContainerColor = StatusPendingContainer,
+                                        selectedContentColor = StatusPendingAmber
+                                    ),
+                                    border = PatchGraphDefaults.filterChipBorder(
+                                        selected = showOcrLabels,
+                                        selectedColor = StatusPendingAmber.copy(alpha = 0.55f)
+                                    )
+                                )
+                            }
+                        }
+
+                        GridSlider("Vertical position (Y)", gridConfig.originY, 0.05f..0.75f) { value ->
+                            val next = gridConfig.copy(originY = value)
+                            gridConfig = next
+                            editablePorts = regeneratePorts(
+                                currentDraft.panelId,
+                                next,
+                                customLabelsByIndex
                             )
                         }
-                        if (showOcrLabels) {
-                            for (hint in currentDraft.ocrLabels) {
-                                drawText(
-                                    textLayoutResult = textMeasurer.measure(hint.label, TextStyle(color = StatusPendingAmber, fontSize = 10.sp)),
-                                    topLeft = Offset(hint.normX * size.width, hint.normY * size.height)
+                        GridSlider("Grid height", gridConfig.gridHeight, 0.12f..0.75f) { value ->
+                            val next = gridConfig.copy(gridHeight = value)
+                            gridConfig = next
+                            editablePorts = regeneratePorts(
+                                currentDraft.panelId,
+                                next,
+                                customLabelsByIndex
+                            )
+                        }
+                        GridSlider("Horizontal offset (X)", gridConfig.originX, 0.02f..0.40f) { value ->
+                            val next = gridConfig.copy(originX = value)
+                            gridConfig = next
+                            editablePorts = regeneratePorts(
+                                currentDraft.panelId,
+                                next,
+                                customLabelsByIndex
+                            )
+                        }
+                        GridSlider("Grid width", gridConfig.gridWidth, 0.40f..0.96f) { value ->
+                            val next = gridConfig.copy(gridWidth = value)
+                            gridConfig = next
+                            editablePorts = regeneratePorts(
+                                currentDraft.panelId,
+                                next,
+                                customLabelsByIndex
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm)
+                        ) {
+                            val resetInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    customLabelsByIndex = emptyMap()
+                                    editablePorts = PortGridGenerator.generatePorts(
+                                        currentDraft.panelId,
+                                        gridConfig
+                                    )
+                                },
+                                shape = PillShape,
+                                interactionSource = resetInteraction,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = CharcoalSurface,
+                                    contentColor = TextPrimary
+                                ),
+                                border = BorderStroke(1.dp, CharcoalOutlineSubtle),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                    .livingPressScale(resetInteraction)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.GridOn,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Reset grid",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
+
+                            val retakeInteraction = remember { MutableInteractionSource() }
+                            OutlinedButton(
+                                onClick = {
+                                    draft = null
+                                    editablePorts = emptyList()
+                                    customLabelsByIndex = emptyMap()
+                                    editingPortIndex = null
+                                    statusMessage = "Align patch panel inside frame"
+                                },
+                                shape = PillShape,
+                                interactionSource = retakeInteraction,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = CharcoalSurface,
+                                    contentColor = TextSecondary
+                                ),
+                                border = BorderStroke(1.dp, CharcoalOutlineSubtle),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                                    .livingPressScale(retakeInteraction)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Refresh,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Retake",
+                                    style = MaterialTheme.typography.labelLarge
                                 )
                             }
                         }
                     }
                 }
 
-                Text(
-                    text = "QUICK-GRID LAYOUT",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = TextSecondary
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(1, 2).forEach { rows ->
-                        FilterChip(
-                            selected = gridConfig.rows == rows,
-                            onClick = {
-                                val next = gridConfig.copy(rows = rows)
-                                gridConfig = next
-                                editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                            },
-                            label = { Text("$rows ROW${if (rows > 1) "S" else ""}") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LockCyan.copy(alpha = 0.2f),
-                                selectedLabelColor = LockCyan
-                            )
-                        )
-                    }
-                    listOf(8, 12, 24).forEach { cols ->
-                        FilterChip(
-                            selected = gridConfig.colsPerRow == cols,
-                            onClick = {
-                                val next = gridConfig.copy(colsPerRow = cols)
-                                gridConfig = next
-                                editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                            },
-                            label = { Text("$cols/ROW") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LockCyan.copy(alpha = 0.2f),
-                                selectedLabelColor = LockCyan
-                            )
-                        )
-                    }
-                }
-
-                GridSlider("Vertical Position (Y)", gridConfig.originY, 0.05f..0.75f) { value ->
-                    val next = gridConfig.copy(originY = value)
-                    gridConfig = next
-                    editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                }
-                GridSlider("Grid Height", gridConfig.gridHeight, 0.12f..0.75f) { value ->
-                    val next = gridConfig.copy(gridHeight = value)
-                    gridConfig = next
-                    editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                }
-                GridSlider("Horizontal Offset (X)", gridConfig.originX, 0.02f..0.40f) { value ->
-                    val next = gridConfig.copy(originX = value)
-                    gridConfig = next
-                    editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                }
-                GridSlider("Grid Width", gridConfig.gridWidth, 0.40f..0.96f) { value ->
-                    val next = gridConfig.copy(gridWidth = value)
-                    gridConfig = next
-                    editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, next)
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            editablePorts = PortGridGenerator.generatePorts(currentDraft.panelId, gridConfig)
-                        },
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, CharcoalOutline)
-                    ) {
-                        Icon(Icons.Default.GridOn, contentDescription = null, tint = LockCyan)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("RESET GRID", style = MaterialTheme.typography.labelSmall, color = LockCyan)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            draft = null
-                            editablePorts = emptyList()
-                            statusMessage = "Align patch panel inside frame"
-                        },
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, CharcoalOutline)
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = null, tint = TextSecondary)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("RETAKE", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
-                    }
-                }
-
+                val saveInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = {
                         if (isProcessing) return@Button
@@ -700,25 +982,66 @@ fun OnboardScreen(
                         }
                     },
                     enabled = !isProcessing && editablePorts.isNotEmpty(),
+                    shape = PillShape,
+                    colors = PatchGraphDefaults.primaryButtonColors(),
+                    interactionSource = saveInteraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = StatusActiveGreen,
-                        contentColor = CharcoalBackground
-                    ),
-                    shape = RoundedCornerShape(10.dp)
+                        .heightIn(min = PatchGraphSpacing.primaryCtaHeight)
+                        .livingPressScale(saveInteraction)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null)
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(PatchGraphSpacing.sm))
                     Text(
-                        text = "SAVE PANEL & ${editablePorts.size} PORTS",
-                        style = MaterialTheme.typography.labelMedium
+                        text = "Save panel",
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
+
+                Spacer(modifier = Modifier.height(PatchGraphSpacing.sm))
             }
         }
     }
+}
+
+private fun DrawScope.drawBackedLabel(
+    textMeasurer: TextMeasurer,
+    text: String,
+    textColor: Color,
+    origin: Offset
+) {
+    if (text.isBlank()) return
+    val layout = textMeasurer.measure(
+        text = text,
+        style = TextStyle(
+            color = textColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        ),
+        softWrap = false
+    )
+    val padX = 4.dp.toPx()
+    val padY = 2.dp.toPx()
+    val pillW = layout.size.width + padX * 2f
+    val pillH = layout.size.height + padY * 2f
+    if (pillW > size.width || pillH > size.height) return
+
+    val clampedX = origin.x.coerceIn(0f, size.width - pillW)
+    val clampedY = origin.y.coerceIn(0f, size.height - pillH)
+    drawRoundRect(
+        color = GlassScrimHeavy,
+        topLeft = Offset(clampedX, clampedY),
+        size = Size(pillW, pillH),
+        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+    )
+    drawText(
+        textLayoutResult = layout,
+        topLeft = Offset(clampedX + padX, clampedY + padY)
+    )
 }
 
 @Composable
@@ -731,13 +1054,18 @@ private fun GridSlider(
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
             Text(
                 text = "${(value * 100).toInt()}%",
                 style = MaterialTheme.typography.labelSmall,
-                color = LockCyan
+                color = TextPrimary
             )
         }
         Slider(
@@ -745,8 +1073,8 @@ private fun GridSlider(
             onValueChange = onValueChange,
             valueRange = range,
             colors = SliderDefaults.colors(
-                thumbColor = LockCyan,
-                activeTrackColor = LockCyan,
+                thumbColor = AccentPrimary,
+                activeTrackColor = AccentPrimary,
                 inactiveTrackColor = CharcoalOutline
             )
         )
