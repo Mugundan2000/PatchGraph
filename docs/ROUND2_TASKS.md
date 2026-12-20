@@ -122,10 +122,18 @@ Ten of ten lookups covered the correct center, with zero wrong sockets. No targe
 
 ## T05 · Expire a highlight when tracking is lost or analysis stalls
 
-- **Requirements** R2-05. **Dependencies** T03 and a usable alignment on the demo fixture from T04. **Status** Pending physical-device check.
+- **Requirements** R2-05. **Dependencies** T03 and a usable alignment on the demo fixture from T04. **Status** Controlled regression passed. Live fixture and physical-panel verification pending.
 - **Scope.** Clear the highlight and lock indication after an explicit non-match. Expire both from the last valid frame when frames or usable results stop. Provide a searching state, preserve the selected port, and require fresh valid alignment before reacquisition.
 - **Pass criteria.** Panel exit and ordinary tracking failure clear the highlight. Simulated or observed analysis stall clears it within 500 ms of the last valid frame. Returning the panel to steady view reacquires the same selected target within 2 seconds under demo conditions.
 - **Evidence.** Record measured expiry and reacquisition for each trial with the frame or screen timestamps used to compute them. [Current non-match handling](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L351)
+
+### T05 verification record for December 17, 2026
+
+- **Behavior.** A rejected match or missing usable projection clears the overlay, lock indication, and tracking HUD together. A per-session expiry clears them 475 ms after the last accepted frame reached the analyzer, allowing time for a UI refresh before the 500 ms limit. The target remains selected. Turning AR off, leaving the view, changing the target, or pausing the view closes the session and invalidates its in-flight result. [Session expiry](../app/src/main/java/com/patchgraph/ui/workspace/LiveAlignmentSession.kt)
+- **Controlled check.** Both focused JVM tests passed. With no further analyzer results, the test observed clearing at 485 ms from the last accepted frame. The test also checked immediate rejection, a late result from a closed session, an over-age result, and fresh lock in a new session. [Regression tests](../app/src/test/java/com/patchgraph/ui/workspace/LiveAlignmentSessionTest.kt)
+- **Build.** One incremental debug build succeeded. SHA-256 `268329b20a3d8dac2d214e70a2231c98a2221d5aa87f6167ebae3b83e39cbcc6`. The packaged permissions omit `android.permission.INTERNET`. Installed the matching-certificate APK in place on the Samsung SM-A556E (Android 17) and verified that the installed hash matched.
+- **Stationary handset check.** With airplane mode on and Wi-Fi off, the existing `T04West2129` record opened target 02 in **Searching**. Turning AR off showed the saved reference photo. Turning it back on and backgrounding and resuming the app both returned to **Searching** for target 02. The process stayed alive and its crash buffer was empty. Restored airplane mode off and Wi-Fi on.
+- **Pending for rehearsal.** The stationary run never had a valid lock. With the phone steady on the laptop fixture, establish lock on port 02, cover the lens until the highlight and lock clear, then uncover it and measure whether the same target returns within 2 seconds. Record screen or frame timestamps. Physical-panel verification also remains pending.
 
 ## T06 · Reject stale analyzer results
 

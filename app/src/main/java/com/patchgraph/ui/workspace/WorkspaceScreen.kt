@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.RectF
+import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -91,6 +92,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.patchgraph.AppContainer
@@ -113,7 +115,9 @@ import com.patchgraph.ui.theme.statusColor
 import com.patchgraph.ui.theme.statusLabel
 import com.patchgraph.vision.HomographyEmaSmoother
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.opencv.core.CvType
 import org.opencv.core.Mat
 import java.util.concurrent.Executors
@@ -425,144 +429,171 @@ fun WorkspaceScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 1.5f
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { ctx ->
-                            val previewView = PreviewView(ctx).apply {
-                                scaleType = PreviewView.ScaleType.FIT_CENTER
+                    val previewView = remember(context) {
+                        PreviewView(context).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
+                    }
+                    AndroidView(modifier = Modifier.fillMaxSize(), factory = { previewView })
+                    LifecycleResumeEffect(panelId, targetPortId, refOrbData) {
+                        val ref = checkNotNull(refOrbData)
+                        val session = LiveAlignmentSession(scope, SystemClock::elapsedRealtime) { frameAt, reason ->
+                            if (frameAt != null) {
+                                Log.d("PatchGraphAlignment", "$reason frame=$frameAt clear=${SystemClock.elapsedRealtime()}")
                             }
-                            val providerFuture = ProcessCameraProvider.getInstance(ctx)
-                            providerFuture.addListener(
-                                {
-                                    val provider = providerFuture.get()
-                                    val preview = Preview.Builder().build().apply {
-                                        surfaceProvider = previewView.surfaceProvider
+                            projectedOverlays = emptyList()
+                            isOrbLocked = false
+                            inlierCount = 0
+                            emaSmoother.reset()
+                            container.updateVisionTelemetry(
+                                VisionTelemetryState(orbKeypoints = ref.keypoints.size, inputMode = "Y_PLANE_HOMOGRAPHY")
+                            )
+                        }
+                        val providerFuture = ProcessCameraProvider.getInstance(context)
+                        val preview = Preview.Builder().build().apply {
+                            surfaceProvider = previewView.surfaceProvider
+                        }
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                        analysis.setAnalyzer(analysisExecutor) { proxy ->
+                            val frameAt = SystemClock.elapsedRealtime()
+                            val p = currentPanel
+                            if (p == null || !analyzerBusy.compareAndSet(false, true)) {
+                                proxy.close()
+                                return@setAnalyzer
+                            }
+                            val frameW = proxy.width
+                            val frameH = proxy.height
+                            val rotation = proxy.imageInfo.rotationDegrees
+                            val yPlane = proxy.planes[0]
+                            val rowStride = yPlane.rowStride
+                            val yBytes = try {
+                                val buffer = yPlane.buffer
+                                buffer.rewind()
+                                ByteArray(buffer.remaining()).also { buffer.get(it) }
+                            } finally {
+                                proxy.close()
+                            }
+
+                            scope.launch {
+                                try {
+                                    if (!liveAlignmentEnabled || !session.isActive) return@launch
+                                    // Keep a native reference while matching can outlive the screen.
+                                    val descriptors = ref.descriptors.rowRange(0, ref.descriptors.rows())
+                                    val match = try {
+                                        withContext(NonCancellable) {
+                                            container.orbHomographyTracker.estimateHomographyFromYPlane(
+                                                refKeypoints = ref.keypoints,
+                                                refDescriptors = descriptors,
+                                                yBytes = yBytes,
+                                                width = frameW,
+                                                height = frameH,
+                                                rowStride = rowStride,
+                                                rotationDegrees = rotation
+                                            )
+                                        }
+                                    } finally {
+                                        descriptors.release()
                                     }
-                                    val analysis = ImageAnalysis.Builder()
-                                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                        .build()
-                                        .apply {
-                                            setAnalyzer(analysisExecutor) { proxy ->
-                                                val ref = refOrbData
-                                                val p = currentPanel
-                                                if (ref == null || p == null || !analyzerBusy.compareAndSet(false, true)) {
-                                                    proxy.close()
-                                                    return@setAnalyzer
-                                                }
-
-                                                // Direct Y-plane extraction before closing ImageProxy
-                                                val yPlane = proxy.planes[0]
-                                                val yBuffer = yPlane.buffer
-                                                yBuffer.rewind()
-                                                val yBytes = ByteArray(yBuffer.remaining())
-                                                yBuffer.get(yBytes)
-                                                val frameW = proxy.width
-                                                val frameH = proxy.height
-                                                val rowStride = yPlane.rowStride
-                                                val rotation = proxy.imageInfo.rotationDegrees
-                                                proxy.close()
-
-                                                scope.launch {
-                                                    try {
-                                                        val match = container.orbHomographyTracker.estimateHomographyFromYPlane(
-                                                            refKeypoints = ref.keypoints,
-                                                            refDescriptors = ref.descriptors,
-                                                            yBytes = yBytes,
-                                                            width = frameW,
-                                                            height = frameH,
-                                                            rowStride = rowStride,
-                                                            rotationDegrees = rotation
-                                                        )
-                                                        isOrbLocked = match.isLocked
-                                                        inlierCount = match.inlierCount
-
-                                                        val rawHomography = match.homography
-                                                        if (match.isLocked && rawHomography != null) {
-                                                            val rawArr = DoubleArray(9)
-                                                            rawHomography.get(0, 0, rawArr)
-                                                            val smoothedArr = emaSmoother.smoothMatrix(rawArr)
-                                                            val smoothedMat = Mat(3, 3, CvType.CV_64FC1).apply {
-                                                                put(0, 0, *smoothedArr)
-                                                            }
-                                                            val effW = if (rotation == 90 || rotation == 270) frameH else frameW
-                                                            val effH = if (rotation == 90 || rotation == 270) frameW else frameH
-                                                            if (effW > 0 && effH > 0) {
-                                                                frameAspectRatio = effW.toFloat() / effH.toFloat()
-                                                            }
-                                                            val nextOverlays = try {
-                                                                ports.orEmpty().mapNotNull { detail ->
-                                                                    if (targetPortId != null && detail.port.portId != targetPortId) {
-                                                                        return@mapNotNull null
-                                                                    }
-                                                                    val srcRect = RectF(
-                                                                        detail.port.normX,
-                                                                        detail.port.normY,
-                                                                        detail.port.normX + detail.port.normW,
-                                                                        detail.port.normY + detail.port.normH
-                                                                    )
-                                                                    val projected = container.orbHomographyTracker.projectNormalizedRect(
-                                                                        homography = smoothedMat,
-                                                                        normRect = srcRect,
-                                                                        refWidth = p.imageWidth,
-                                                                        refHeight = p.imageHeight,
-                                                                        frameWidth = effW,
-                                                                        frameHeight = effH
-                                                                    ) ?: return@mapNotNull null
-                                                                    ProjectedPortOverlay(
-                                                                        portId = detail.port.portId,
-                                                                        label = detail.port.label,
-                                                                        status = detail.connection?.status,
-                                                                        rect = projected,
-                                                                        otherPortCenters = targetPortId?.let { selected ->
-                                                                            runCatching {
-                                                                                projectOtherPortCenters(
-                                                                                    smoothedMat, ports.orEmpty(), selected,
-                                                                                    p.imageWidth, p.imageHeight, effW, effH
-                                                                                )
-                                                                            }.getOrNull()
-                                                                        }
-                                                                    )
-                                                                }
-                                                            } finally {
-                                                                smoothedMat.release()
-                                                            }
-                                                            projectedOverlays = nextOverlays
-                                                        } else {
-                                                            emaSmoother.reset()
-                                                            projectedOverlays = emptyList()
-                                                        }
-
-                                                        container.updateVisionTelemetry(
-                                                            VisionTelemetryState(
-                                                                orbKeypoints = ref.keypoints.size,
-                                                                goodMatches = match.goodMatchCount,
-                                                                inliers = match.inlierCount,
-                                                                isLocked = match.isLocked,
-                                                                frameLatencyMs = match.processingTimeMs,
-                                                                emaAlpha = emaSmoother.alpha,
-                                                                inputMode = "Y_PLANE_HOMOGRAPHY"
-                                                            )
-                                                        )
-                                                        match.release()
-                                                    } finally {
-                                                        analyzerBusy.set(false)
+                                    try {
+                                        if (!liveAlignmentEnabled || !session.isActive) return@launch
+                                        val rawHomography = match.homography
+                                        val overlays = if (match.isLocked && rawHomography != null) {
+                                            val rawArr = DoubleArray(9)
+                                            rawHomography.get(0, 0, rawArr)
+                                            val smoothedArr = emaSmoother.smoothMatrix(rawArr)
+                                            val smoothedMat = Mat(3, 3, CvType.CV_64FC1).apply {
+                                                put(0, 0, *smoothedArr)
+                                            }
+                                            val effW = if (rotation == 90 || rotation == 270) frameH else frameW
+                                            val effH = if (rotation == 90 || rotation == 270) frameW else frameH
+                                            if (effW > 0 && effH > 0) {
+                                                frameAspectRatio = effW.toFloat() / effH.toFloat()
+                                            }
+                                            val nextOverlays = try {
+                                                ports.orEmpty().mapNotNull { detail ->
+                                                    if (targetPortId != null && detail.port.portId != targetPortId) {
+                                                        return@mapNotNull null
                                                     }
+                                                    val srcRect = RectF(
+                                                        detail.port.normX,
+                                                        detail.port.normY,
+                                                        detail.port.normX + detail.port.normW,
+                                                        detail.port.normY + detail.port.normH
+                                                    )
+                                                    val projected = container.orbHomographyTracker.projectNormalizedRect(
+                                                        homography = smoothedMat,
+                                                        normRect = srcRect,
+                                                        refWidth = p.imageWidth,
+                                                        refHeight = p.imageHeight,
+                                                        frameWidth = effW,
+                                                        frameHeight = effH
+                                                    ) ?: return@mapNotNull null
+                                                    ProjectedPortOverlay(
+                                                        portId = detail.port.portId,
+                                                        label = detail.port.label,
+                                                        status = detail.connection?.status,
+                                                        rect = projected,
+                                                        otherPortCenters = targetPortId?.let { selected ->
+                                                            runCatching {
+                                                                projectOtherPortCenters(
+                                                                    smoothedMat, ports.orEmpty(), selected,
+                                                                    p.imageWidth, p.imageHeight, effW, effH
+                                                                )
+                                                            }.getOrNull()
+                                                        }
+                                                    )
                                                 }
+                                            } finally {
+                                                smoothedMat.release()
+                                            }
+                                            nextOverlays
+                                        } else {
+                                            emptyList()
+                                        }
+                                        if (overlays.isEmpty()) {
+                                            session.reject()
+                                        } else {
+                                            session.accept(frameAt) { firstLock ->
+                                                if (firstLock) {
+                                                    Log.d("PatchGraphAlignment", "lock frame=$frameAt publish=${SystemClock.elapsedRealtime()}")
+                                                }
+                                                projectedOverlays = overlays
+                                                isOrbLocked = true
+                                                inlierCount = match.inlierCount
+                                                container.updateVisionTelemetry(
+                                                    VisionTelemetryState(
+                                                        orbKeypoints = ref.keypoints.size,
+                                                        goodMatches = match.goodMatchCount,
+                                                        inliers = match.inlierCount,
+                                                        isLocked = true,
+                                                        frameLatencyMs = match.processingTimeMs,
+                                                        emaAlpha = emaSmoother.alpha,
+                                                        inputMode = "Y_PLANE_HOMOGRAPHY"
+                                                    )
+                                                )
                                             }
                                         }
-                                    provider.unbindAll()
-                                    provider.bindToLifecycle(
-                                        lifecycleOwner,
-                                        CameraSelector.DEFAULT_BACK_CAMERA,
-                                        preview,
-                                        analysis
-                                    )
-                                },
-                                ContextCompat.getMainExecutor(ctx)
-                            )
-                            previewView
+                                    } finally {
+                                        match.release()
+                                    }
+                                } finally {
+                                    analyzerBusy.set(false)
+                                }
+                            }
                         }
-                    )
+                        providerFuture.addListener({
+                            if (session.isActive) {
+                                providerFuture.get().bindToLifecycle(
+                                    lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis
+                                )
+                            }
+                        }, ContextCompat.getMainExecutor(context))
+                        onPauseOrDispose {
+                            session.close()
+                            analysis.clearAnalyzer()
+                            if (providerFuture.isDone) providerFuture.get().unbind(preview, analysis)
+                        }
+                    }
 
                     if (projectedOverlays.isNotEmpty() && (!targeted || targetLocked)) {
                         val overlayModifier = if (frameAspectRatio > containerAspect) {
