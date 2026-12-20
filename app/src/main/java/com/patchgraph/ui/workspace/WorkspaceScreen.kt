@@ -15,12 +15,16 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,26 +34,28 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -71,21 +77,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,23 +105,35 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.patchgraph.AppContainer
+import com.patchgraph.data.db.ConnectionStatus
 import com.patchgraph.data.db.PortWithDetails
 import com.patchgraph.data.storage.OrbFeatureData
+import com.patchgraph.ui.components.OverlayStatusPill
+import com.patchgraph.ui.components.PatchGraphDefaults
+import com.patchgraph.ui.components.SectionHeader
+import com.patchgraph.ui.components.StatusBadge
 import com.patchgraph.ui.components.TelemetryHudCard
 import com.patchgraph.ui.components.VisionTelemetryState
+import com.patchgraph.ui.theme.AccentPrimary
 import com.patchgraph.ui.theme.CharcoalBackground
-import com.patchgraph.ui.theme.CharcoalOutline
+import com.patchgraph.ui.theme.CharcoalOutlineSubtle
 import com.patchgraph.ui.theme.CharcoalSurface
 import com.patchgraph.ui.theme.CharcoalSurfaceElevated
-import com.patchgraph.ui.theme.LockCyan
+import com.patchgraph.ui.theme.CharcoalSurfaceHigh
+import com.patchgraph.ui.theme.HardwareBezelDark
+import com.patchgraph.ui.theme.PatchGraphSpacing
+import com.patchgraph.ui.theme.PillShape
 import com.patchgraph.ui.theme.StatusActiveGreen
 import com.patchgraph.ui.theme.StatusFaultyRed
 import com.patchgraph.ui.theme.StatusPendingAmber
+import com.patchgraph.ui.theme.StatusPendingContainer
 import com.patchgraph.ui.theme.StatusUnmappedGray
 import com.patchgraph.ui.theme.TextPrimary
 import com.patchgraph.ui.theme.TextSecondary
+import com.patchgraph.ui.theme.TextTertiary
+import com.patchgraph.ui.theme.livingPressScale
 import com.patchgraph.ui.theme.statusColor
-import com.patchgraph.ui.theme.statusLabel
+import com.patchgraph.ui.theme.statusDisplayLabel
 import com.patchgraph.vision.HomographyEmaSmoother
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -237,28 +258,39 @@ fun WorkspaceScreen(
             TopAppBar(
                 title = {
                     if (targeted) {
-                        Text("Live locate", color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            text = "Live locate",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     } else {
-                        Column {
+                        Column(modifier = Modifier.padding(end = 8.dp)) {
                             Text(
-                                text = panel?.name ?: "PANEL WORKSPACE",
+                                text = panel?.name ?: "Panel workspace",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = TextPrimary,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = panel?.location ?: panelId,
-                                style = MaterialTheme.typography.labelSmall,
+                                text = panel?.location?.ifBlank { panelId } ?: panelId,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(PatchGraphSpacing.minTouchTarget)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
@@ -267,38 +299,50 @@ fun WorkspaceScreen(
                     }
                 },
                 actions = {
-                    FilterChip(
-                        selected = hudEnabled,
+                    val hudInteraction = remember { MutableInteractionSource() }
+                    Surface(
                         onClick = { container.toggleHud() },
-                        label = { Text("HUD", style = MaterialTheme.typography.labelSmall) },
-                        leadingIcon = {
+                        shape = CircleShape,
+                        color = if (hudEnabled) CharcoalSurfaceHigh else CharcoalSurfaceElevated,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (hudEnabled) AccentPrimary else Color(0xFF26262A)
+                        ),
+                        interactionSource = hudInteraction,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .livingPressScale(hudInteraction)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = Icons.Default.Speed,
-                                contentDescription = "Toggle Telemetry HUD",
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.Speed,
+                                contentDescription = "Toggle diagnostics HUD",
+                                tint = if (hudEnabled) AccentPrimary else TextSecondary,
+                                modifier = Modifier.size(18.dp)
                             )
-                        },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = LockCyan.copy(alpha = 0.2f),
-                            selectedLabelColor = LockCyan,
-                            selectedLeadingIconColor = LockCyan,
-                            labelColor = TextSecondary
-                        )
-                    )
+                        }
+                    }
                     if (!targeted) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(PatchGraphSpacing.xs))
+                        val arInteraction = remember { MutableInteractionSource() }
                         FilterChip(
                             selected = liveAlignmentEnabled,
                             onClick = toggleLiveAlignment,
                             enabled = cameraAvailable,
+                            shape = PillShape,
+                            interactionSource = arInteraction,
+                            modifier = Modifier
+                                .heightIn(min = 40.dp)
+                                .livingPressScale(arInteraction),
                             label = {
                                 Text(
                                     text = when {
-                                        !cameraAvailable -> "AR UNAVAILABLE"
-                                        isOrbLocked -> "LOCKED ($inlierCount)"
-                                        else -> "AR LOCK"
+                                        !cameraAvailable -> "AR off"
+                                        isOrbLocked -> "Locked ($inlierCount)"
+                                        else -> "AR live"
                                     },
-                                    style = MaterialTheme.typography.labelSmall
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1
                                 )
                             },
                             leadingIcon = {
@@ -308,124 +352,41 @@ fun WorkspaceScreen(
                                     modifier = Modifier.size(16.dp)
                                 )
                             },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LockCyan.copy(alpha = 0.2f),
-                                selectedLabelColor = LockCyan,
-                                selectedLeadingIconColor = LockCyan,
-                                labelColor = TextSecondary
+                            colors = PatchGraphDefaults.filterChipColors(),
+                            border = PatchGraphDefaults.filterChipBorder(
+                                selected = liveAlignmentEnabled && cameraAvailable
                             )
                         )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(PatchGraphSpacing.sm))
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CharcoalSurface)
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = CharcoalBackground)
             )
         }
     ) { innerPadding ->
         val configuration = LocalConfiguration.current
         val shortWindow = configuration.screenHeightDp < 480
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp)
-        ) {
-            if (!targeted && hudEnabled) {
-                Spacer(modifier = Modifier.height(8.dp))
-                TelemetryHudCard(
-                    slmState = slmState,
-                    visionState = visionState,
-                    panelCount = panels.size
-                )
-            }
+        val expandedWindow = configuration.screenWidthDp >= 840
+        val nonTargetPreviewHeight = (configuration.screenHeightDp * 0.34f).dp.coerceIn(240.dp, 320.dp)
+        val currentPanel = panel
 
-            if (targeted) {
-                val availabilityMessage = when {
-                    ports == null -> "Loading target port..."
-                    targetPort == null -> "Target port unavailable"
-                    !hasCameraPermission -> "Camera permission required"
-                    !targetReferenceAvailable -> "Reference assets missing or unusable"
-                    else -> null
-                }
-                val trackingMessage = when {
-                    availabilityMessage != null -> availabilityMessage
-                    !liveAlignmentEnabled -> "Reference view"
-                    targetLocked -> "Locked"
-                    hasShownLock -> "Tracking lost \u00b7 Point back at the panel"
-                    else -> "Searching \u00b7 Aim at the panel"
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = targetPort?.let { "Port ${it.label}" } ?: "Target port",
-                        style = if (shortWindow) MaterialTheme.typography.titleLarge
-                            else MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 560.dp)
-                            .heightIn(max = if (shortWindow) 48.dp else 96.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = targetDetail?.connection?.destination?.ifBlank { "Unassigned" }
-                                ?: if (targetPort != null) "Unassigned" else "No destination available",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        panel?.let {
-                            Text(
-                                text = listOf(it.name, it.location).filter(String::isNotBlank).joinToString(" \u00b7 "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    Text(
-                        text = trackingMessage,
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (targetLocked) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (!targetLive) {
-                    OutlinedButton(
-                        onClick = toggleLiveAlignment,
-                        enabled = cameraAvailable,
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                    ) {
-                        Text(if (cameraAvailable) "Resume camera" else "Camera unavailable")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-            if (targeted && !targetLive && hudEnabled) {
-                TelemetryHudCard(
-                    slmState = slmState,
-                    visionState = visionState,
-                    panelCount = panels.size,
-                    modifier = Modifier.heightIn(max = 112.dp).verticalScroll(rememberScrollState())
-                )
-            }
-            if (!targetLive) {
-                StatusLegendRow()
-                Spacer(modifier = Modifier.height(8.dp))
-            }
+        val previewBorderColor = if (isOrbLocked && liveAlignmentEnabled && cameraAvailable) {
+            AccentPrimary
+        } else {
+            Color(0xFF26262A)
+        }
 
-            val currentPanel = panel
-            if (liveAlignmentEnabled && cameraAvailable) {
+        val livePreviewContent: @Composable (Modifier) -> Unit = { containerModifier ->
+            Surface(
+                color = CharcoalSurface,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, previewBorderColor),
+                modifier = containerModifier
+            ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .then(if (targetLive) Modifier.weight(1f).testTag("live-locate-preview")
-                            else Modifier.height(210.dp))
-                        .background(CharcoalSurface, RoundedCornerShape(12.dp)),
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.large),
                     contentAlignment = Alignment.Center
                 ) {
                     val containerAspect = if (maxHeight > 0.dp) maxWidth / maxHeight else 1.5f
@@ -444,7 +405,10 @@ fun WorkspaceScreen(
                             inlierCount = 0
                             emaSmoother.reset()
                             container.updateVisionTelemetry(
-                                VisionTelemetryState(orbKeypoints = ref.keypoints.size, inputMode = "Y_PLANE_HOMOGRAPHY")
+                                VisionTelemetryState(
+                                    orbKeypoints = ref.keypoints.size,
+                                    inputMode = "Y_PLANE_HOMOGRAPHY"
+                                )
                             )
                         }
                         val providerFuture = ProcessCameraProvider.getInstance(context)
@@ -617,59 +581,60 @@ fun WorkspaceScreen(
                     }
 
                     if (!targeted) {
-                        Surface(
-                            color = CharcoalBackground.copy(alpha = 0.82f),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, if (isOrbLocked) LockCyan else CharcoalOutline),
+                        OverlayStatusPill(
+                            text = if (isOrbLocked) {
+                                "ORB locked · $inlierCount inliers"
+                            } else {
+                                "Searching ORB features…"
+                            },
+                            isActive = isOrbLocked,
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .padding(8.dp)
-                        ) {
-                            Text(
-                                text = if (isOrbLocked) {
-                                    "Y-PLANE ORB LOCKED • $inlierCount INLIERS (EMA 0.35)"
-                                } else {
-                                    "SEARCHING Y-PLANE ORB FEATURES…"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOrbLocked) LockCyan else TextSecondary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-            } else {
-                // Reference Photo Fallback (or Rack Blueprint if seeded without photo)
-                val fallbackOverlays = remember(ports) {
-                    ports.orEmpty().map { detail ->
-                        ProjectedPortOverlay(
-                            portId = detail.port.portId,
-                            label = detail.port.label,
-                            status = detail.connection?.status,
-                            rect = RectF(
-                                detail.port.normX,
-                                detail.port.normY,
-                                detail.port.normX + detail.port.normW,
-                                detail.port.normY + detail.port.normH
-                            )
+                                .padding(PatchGraphSpacing.sm)
                         )
                     }
                 }
-                val aspect = refBitmap?.let {
-                    (it.width.toFloat() / it.height.coerceAtLeast(1)).coerceIn(1.2f, 2.2f)
-                } ?: 1.85f
+            }
+        }
 
+        val referenceContent: @Composable () -> Unit = {
+            val fallbackOverlays = remember(ports) {
+                ports.orEmpty().map { detail ->
+                    ProjectedPortOverlay(
+                        portId = detail.port.portId,
+                        label = detail.port.label,
+                        status = detail.connection?.status,
+                        rect = RectF(
+                            detail.port.normX,
+                            detail.port.normY,
+                            detail.port.normX + detail.port.normW,
+                            detail.port.normY + detail.port.normH
+                        )
+                    )
+                }
+            }
+            val aspect = refBitmap?.let {
+                (it.width.toFloat() / it.height.coerceAtLeast(1)).coerceIn(1.2f, 2.2f)
+            } ?: 1.85f
+
+            Surface(
+                color = CharcoalSurface,
+                shape = MaterialTheme.shapes.large,
+                border = BorderStroke(1.dp, Color(0xFF26262A)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(aspect)
+            ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .background(CharcoalSurface, RoundedCornerShape(12.dp))
+                        .fillMaxSize()
+                        .clip(MaterialTheme.shapes.large)
                 ) {
                     val bmp = refBitmap
                     if (bmp != null) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Reference Panel Photo",
+                            contentDescription = "Reference panel photo",
                             contentScale = ContentScale.FillBounds,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -680,65 +645,234 @@ fun WorkspaceScreen(
                         textMeasurer = textMeasurer,
                         onPortTap = { portId -> onPortClick(panelId, portId) }
                     )
-                    Surface(
-                        color = CharcoalBackground.copy(alpha = 0.82f),
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, CharcoalOutline),
+                    OverlayStatusPill(
+                        text = if (bmp != null) "Reference photo" else "Panel blueprint",
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(8.dp)
-                    ) {
+                            .padding(PatchGraphSpacing.sm)
+                    )
+                }
+            }
+        }
+
+        val targetedHeaderContent: @Composable () -> Unit = {
+            val availabilityMessage = when {
+                ports == null -> "Loading target port..."
+                targetPort == null -> "Target port unavailable"
+                !hasCameraPermission -> "Camera permission required"
+                !targetReferenceAvailable -> "Reference assets missing or unusable"
+                else -> null
+            }
+            val trackingMessage = when {
+                availabilityMessage != null -> availabilityMessage
+                !liveAlignmentEnabled -> "Reference view"
+                targetLocked -> "Locked"
+                hasShownLock -> "Tracking lost \u00b7 Point back at the panel"
+                else -> "Searching \u00b7 Aim at the panel"
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = PatchGraphSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.xs)
+            ) {
+                Text(
+                    text = targetPort?.let { "Port ${it.label}" } ?: "Target port",
+                    style = if (shortWindow) MaterialTheme.typography.titleLarge
+                    else MaterialTheme.typography.headlineSmall,
+                    color = TextPrimary
+                )
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 560.dp)
+                        .heightIn(max = if (shortWindow) 48.dp else 96.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Text(
+                        text = targetDetail?.connection?.destination?.ifBlank { "Unassigned" }
+                            ?: if (targetPort != null) "Unassigned" else "No destination available",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = TextPrimary
+                    )
+                    panel?.let {
                         Text(
-                            text = if (bmp != null) "Reference photo" else "Panel blueprint",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TextSecondary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            text = listOf(it.name, it.location).filter(String::isNotBlank).joinToString(" · "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = TextSecondary
                         )
                     }
                 }
+                Text(
+                    text = trackingMessage,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (targetLocked) AccentPrimary else TextSecondary
+                )
+            }
+        }
+
+        val referenceToggleButton: @Composable (String, Boolean, Modifier) -> Unit =
+            { label, enabled, modifier ->
+                val interactionSource = remember { MutableInteractionSource() }
+                OutlinedButton(
+                    onClick = toggleLiveAlignment,
+                    enabled = enabled,
+                    shape = PillShape,
+                    interactionSource = interactionSource,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = CharcoalSurfaceElevated,
+                        contentColor = TextPrimary,
+                        disabledContainerColor = CharcoalSurface,
+                        disabledContentColor = TextSecondary
+                    ),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = Color(0xFF26262A)
+                    ),
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PatchGraphSpacing.minTouchTarget)
+                        .livingPressScale(interactionSource)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
 
-            if (targetLive) {
-                if (hudEnabled) {
-                    Spacer(Modifier.height(8.dp))
+        if (targeted && expandedWindow && targetLive) {
+            // Expanded-window two-pane layout per design.md
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = PatchGraphSpacing.xl, vertical = PatchGraphSpacing.lg),
+                horizontalArrangement = Arrangement.spacedBy(PatchGraphSpacing.xl)
+            ) {
+                livePreviewContent(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .testTag("live-locate-preview")
+                )
+
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.md)
+                ) {
+                    targetedHeaderContent()
+                    if (hudEnabled) {
+                        TelemetryHudCard(
+                            slmState = slmState,
+                            visionState = visionState,
+                            panelCount = panels.size,
+                            maxHeight = 128.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.weight(1f))
+                    referenceToggleButton("Show reference", true, Modifier)
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(horizontal = if (expandedWindow) PatchGraphSpacing.xl else PatchGraphSpacing.lg)
+            ) {
+                if (!targeted && hudEnabled) {
+                    Spacer(modifier = Modifier.height(PatchGraphSpacing.sm))
+                    TelemetryHudCard(
+                        slmState = slmState,
+                        visionState = visionState,
+                        panelCount = panels.size
+                    )
+                }
+
+                if (targeted) {
+                    targetedHeaderContent()
+                    if (!targetLive) {
+                        referenceToggleButton(
+                            if (cameraAvailable) "Resume camera" else "Camera unavailable",
+                            cameraAvailable,
+                            Modifier
+                        )
+                        Spacer(Modifier.height(PatchGraphSpacing.sm))
+                    }
+                }
+
+                if (targeted && !targetLive && hudEnabled) {
                     TelemetryHudCard(
                         slmState = slmState,
                         visionState = visionState,
                         panelCount = panels.size,
-                        modifier = Modifier.heightIn(max = 128.dp).verticalScroll(rememberScrollState())
+                        maxHeight = 128.dp
                     )
+                    Spacer(Modifier.height(PatchGraphSpacing.sm))
                 }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = toggleLiveAlignment,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                ) { Text("Show reference") }
-                Spacer(Modifier.height(8.dp))
-            } else {
-                Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = "PORT MATRIX (${ports.orEmpty().size})",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LockCyan
-                )
-                Spacer(modifier = Modifier.height(8.dp))
+                if (!targetLive) {
+                    StatusLegendRow()
+                    Spacer(modifier = Modifier.height(PatchGraphSpacing.sm))
+                }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 104.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    items(ports.orEmpty(), key = { it.port.portId }) { detail ->
-                        PortTile(
-                            detail = detail,
-                            isHighlighted = isOrbLocked && (targetPortId == null ||
-                                (cameraAvailable && liveAlignmentEnabled && detail.port.portId == targetPortId &&
-                                    projectedOverlays.any { it.portId == targetPortId })),
-                            onClick = { onPortClick(panelId, detail.port.portId) }
+                if (liveAlignmentEnabled && cameraAvailable) {
+                    val previewModifier = if (targetLive) {
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .testTag("live-locate-preview")
+                    } else {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(nonTargetPreviewHeight)
+                    }
+                    livePreviewContent(previewModifier)
+                } else {
+                    referenceContent()
+                }
+
+                if (targetLive) {
+                    if (hudEnabled) {
+                        Spacer(Modifier.height(PatchGraphSpacing.sm))
+                        TelemetryHudCard(
+                            slmState = slmState,
+                            visionState = visionState,
+                            panelCount = panels.size,
+                            maxHeight = 128.dp
                         )
+                    }
+                    Spacer(Modifier.height(PatchGraphSpacing.sm))
+                    referenceToggleButton("Show reference", true, Modifier)
+                    Spacer(Modifier.height(PatchGraphSpacing.sm))
+                } else {
+                    Spacer(modifier = Modifier.height(PatchGraphSpacing.md))
+                    SectionHeader(
+                        title = "Port matrix",
+                        count = ports.orEmpty().size
+                    )
+                    Spacer(modifier = Modifier.height(PatchGraphSpacing.sm))
+
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 112.dp),
+                        verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm),
+                        horizontalArrangement = Arrangement.spacedBy(PatchGraphSpacing.sm),
+                        contentPadding = PaddingValues(bottom = PatchGraphSpacing.xl),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        items(ports.orEmpty(), key = { it.port.portId }) { detail ->
+                            val highlighted = isOrbLocked && (targetPortId == null ||
+                                (cameraAvailable && liveAlignmentEnabled && detail.port.portId == targetPortId &&
+                                    projectedOverlays.any { it.portId == targetPortId }))
+                            PortTile(
+                                detail = detail,
+                                isHighlighted = highlighted,
+                                onClick = { onPortClick(panelId, detail.port.portId) }
+                            )
+                        }
                     }
                 }
             }
@@ -789,7 +923,7 @@ private fun PortOverlayCanvas(
             }
             val w = (item.rect.width() * size.width).coerceAtLeast(12f)
             val h = (item.rect.height() * size.height).coerceAtLeast(12f)
-            val color = if (isLocked) LockCyan else statusColor(item.status)
+            val color = if (isLocked) AccentPrimary else statusColor(item.status)
             drawRect(
                 color = color.copy(alpha = 0.22f),
                 topLeft = Offset(left, top),
@@ -810,35 +944,108 @@ private fun PortOverlayCanvas(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StatusLegendRow() {
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(PatchGraphSpacing.xs)
     ) {
-        LegendDot(color = LockCyan, label = "LOCK")
-        LegendDot(color = StatusActiveGreen, label = "ACTIVE")
-        LegendDot(color = StatusPendingAmber, label = "MAINT")
-        LegendDot(color = StatusFaultyRed, label = "FAULT")
-        LegendDot(color = StatusUnmappedGray, label = "FREE")
+        LegendItem(
+            color = AccentPrimary,
+            label = "Lock",
+            icon = Icons.Default.CenterFocusStrong,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        LegendItem(
+            color = StatusActiveGreen,
+            label = "Active",
+            icon = Icons.Default.CheckCircle,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        LegendItem(
+            color = StatusPendingAmber,
+            label = "Pending",
+            icon = Icons.Default.Build,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        LegendItem(
+            color = StatusFaultyRed,
+            label = "Faulty",
+            icon = Icons.Default.ErrorOutline,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        LegendItem(
+            color = StatusUnmappedGray,
+            label = "Free",
+            icon = null,
+            modifier = Modifier.align(Alignment.CenterVertically)
+        )
     }
 }
 
 @Composable
-private fun LegendDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .background(color, CircleShape)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
+private fun LegendItem(
+    color: Color,
+    label: String,
+    icon: ImageVector?,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = color,
+                modifier = Modifier.size(12.dp)
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .background(color, CircleShape)
+            )
+        }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.bodySmall,
             color = TextSecondary
         )
+    }
+}
+
+private val tileParentheticalRegex = Regex("""\s*\([^)]*\)""")
+private val tileTrailingInterfaceRegex = Regex(
+    """\s+(?:Gi|Fa|Te|Eth|Et|Fo|Hu|Xe|ge-|xe-)\d+(?:/\d+)*\s*$""",
+    RegexOption.IGNORE_CASE
+)
+
+private fun compactTileDestination(raw: String): String {
+    var s = raw
+        .replace(tileParentheticalRegex, "")
+        .replace(tileTrailingInterfaceRegex, "")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+    if (s.isEmpty()) return "Unassigned"
+
+    s = s
+        .replace(Regex("""\bManagement\s+Console\b""", RegexOption.IGNORE_CASE), "Console")
+        .replace(Regex("""\bReplication\s+Trunk\b""", RegexOption.IGNORE_CASE), "Trunk")
+        .replace(Regex("""\bTemp/Humidity\s+PDU\b""", RegexOption.IGNORE_CASE), "PDU")
+        .replace(Regex("""\bCage\s+Access\s+Controller\b""", RegexOption.IGNORE_CASE), "Access")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+    val words = s.split(' ')
+    return if (words.size > 3) {
+        words.take(3).joinToString(" ")
+    } else {
+        s
     }
 }
 
@@ -848,57 +1055,92 @@ private fun PortTile(
     isHighlighted: Boolean,
     onClick: () -> Unit
 ) {
-    val accent = statusColor(detail.connection?.status)
-    val openLogs = detail.maintenanceLogs.count { !it.isResolved }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        colors = CardDefaults.cardColors(containerColor = CharcoalSurfaceElevated),
+    val status = detail.connection?.status
+    val accent = statusColor(status)
+    val ledColor = if (isHighlighted) AccentPrimary else accent
+    val isLit = isHighlighted ||
+        status == ConnectionStatus.ACTIVE ||
+        status == ConnectionStatus.MAINTENANCE_PENDING ||
+        status == ConnectionStatus.FAULTY
+    val rawDestination = detail.connection?.destination.orEmpty()
+    val hasDestination = rawDestination.isNotBlank()
+    val displayDestination = if (hasDestination) compactTileDestination(rawDestination) else "Unassigned"
+    val interactionSource = remember { MutableInteractionSource() }
+
+    Surface(
+        color = CharcoalSurfaceElevated,
+        shape = MaterialTheme.shapes.medium,
         border = BorderStroke(
             width = if (isHighlighted) 1.5.dp else 1.dp,
-            color = if (isHighlighted) LockCyan else accent.copy(alpha = 0.7f)
+            color = if (isHighlighted) AccentPrimary else Color(0xFF26262A)
         ),
-        shape = RoundedCornerShape(10.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(124.dp)
+            .livingPressScale(interactionSource)
+            .clip(MaterialTheme.shapes.medium)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.foundation.LocalIndication.current,
+                onClick = onClick
+            )
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.fillMaxSize()
+        ) {
+            // Top 3.dp semantic status bar
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .background(if (isLit) ledColor else accent.copy(alpha = 0.28f))
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "P${detail.port.label}",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+                // Top: monospace port stamp pill
                 Box(
                     modifier = Modifier
-                        .size(10.dp)
-                        .background(accent, CircleShape)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                        .background(HardwareBezelDark)
+                        .border(
+                            width = 1.dp,
+                            color = if (isLit) ledColor.copy(alpha = 0.35f) else Color(0xFF26262A),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                        )
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "P${detail.port.label}",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (isHighlighted) AccentPrimary else TextPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                // Middle: 1–2 line destination text
+                Text(
+                    text = displayDestination,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (hasDestination) TextPrimary else TextTertiary,
+                    maxLines = 2,
+                    softWrap = true,
+                    overflow = TextOverflow.Ellipsis
                 )
+
+                // Bottom: compact StatusBadge ("Pending" instead of "Maintenance pending")
+                StatusBadge(status = detail.connection?.status, compact = true)
             }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = detail.connection?.destination?.ifBlank { "Unassigned" } ?: "Unassigned",
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (detail.connection != null) TextPrimary else TextSecondary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = if (openLogs > 0) "$openLogs OPEN NOTE" else statusLabel(detail.connection?.status),
-                style = MaterialTheme.typography.labelSmall,
-                color = accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
         }
     }
 }

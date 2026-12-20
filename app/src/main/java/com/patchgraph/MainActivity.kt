@@ -62,6 +62,9 @@ private fun PatchGraphNavHost(container: AppContainer) {
                 },
                 onNavigateToLookup = { panelId, portId ->
                     navController.navigate(PatchGraphRoutes.lookup(panelId, portId))
+                },
+                onLocatePort = { panelId, portId ->
+                    navController.navigate(PatchGraphRoutes.locate(panelId, portId))
                 }
             )
         }

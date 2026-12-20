@@ -3,18 +3,59 @@ package com.patchgraph.data.db
 import androidx.room.withTransaction
 
 /**
- * One-time debug/demo seed helper populating a realistic server-room patch panel
- * ("CSE Lab 2 — Main Rack") so search and workspace inspection work immediately
- * on a fresh install.
+ * Idempotent debug/demo seed helper populating two realistic patch panels:
+ * - "CSE Lab 2 — Main Rack" (campus server room)
+ * - "Hall 2DC · Cabinet C04-42" (Tier-3 air-gapped colocation rack, TIA-606-C/D)
+ *
+ * Each panel is inserted only if its panelId is absent so existing installs
+ * cleanly pick up newly added demo racks without disturbing existing data.
  */
 class DebugDatabaseSeeder(
     private val database: PatchGraphDatabase
 ) {
     suspend fun seedIfEmpty() {
-        val panelDao = database.panelDao()
-        if (panelDao.getPanelCount() > 0) return
-
         val now = System.currentTimeMillis()
+        database.withTransaction {
+            val panelDao = database.panelDao()
+            if (panelDao.getPanel(SEED_PANEL_ID) == null) {
+                insertPanelBundle(buildCampusLabRack(now))
+            }
+            if (panelDao.getPanel(DEMO_DC_PANEL_ID) == null) {
+                insertPanelBundle(buildEnterpriseDcRack(now + 1L))
+            }
+        }
+    }
+
+    private suspend fun insertPanelBundle(bundle: SeedBundle) {
+        val panelDao = database.panelDao()
+        val portDao = database.portDao()
+        val searchDao = database.searchDao()
+
+        val connByPort = bundle.connections.associateBy { it.portId }
+        val logsByPort = bundle.logs.groupBy { it.portId }
+        val ftsEntries = bundle.ports.map { port ->
+            val conn = connByPort[port.portId]
+            val portLogs = logsByPort[port.portId].orEmpty()
+            PortSearchFtsEntity(
+                panelId = bundle.panel.panelId,
+                portId = port.portId,
+                panelName = bundle.panel.name,
+                portLabel = port.label,
+                destination = conn?.destination.orEmpty(),
+                cableTag = conn?.cableTag.orEmpty(),
+                status = conn?.status ?: ConnectionStatus.UNMAPPED,
+                maintenanceNotes = portLogs.joinToString(" | ") { it.note }
+            )
+        }
+
+        panelDao.upsertPanel(bundle.panel)
+        portDao.upsertPorts(bundle.ports)
+        portDao.upsertConnections(bundle.connections)
+        portDao.upsertMaintenanceLogs(bundle.logs)
+        searchDao.insertFtsEntries(ftsEntries)
+    }
+
+    private fun buildCampusLabRack(now: Long): SeedBundle {
         val panelId = SEED_PANEL_ID
         val panel = PanelEntity(
             panelId = panelId,
@@ -27,20 +68,7 @@ class DebugDatabaseSeeder(
             createdAt = now
         )
 
-        val ports = (1..24).map { index ->
-            val col = (index - 1) % 12
-            val row = (index - 1) / 12
-            val label = index.toString().padStart(2, '0')
-            PortEntity(
-                portId = "$panelId-port-$label",
-                panelId = panelId,
-                label = label,
-                normX = 0.06f + col * 0.075f,
-                normY = if (row == 0) 0.34f else 0.56f,
-                normW = 0.062f,
-                normH = 0.14f
-            )
-        }
+        val ports = build24PortGrid(panelId)
 
         val connections = listOf(
             ConnectionEntity(
@@ -102,36 +130,144 @@ class DebugDatabaseSeeder(
             )
         )
 
-        val connByPort = connections.associateBy { it.portId }
-        val logsByPort = logs.groupBy { it.portId }
+        return SeedBundle(panel, ports, connections, logs)
+    }
 
-        val ftsEntries = ports.map { port ->
-            val conn = connByPort[port.portId]
-            val portLogs = logsByPort[port.portId].orEmpty()
-            PortSearchFtsEntity(
-                panelId = panel.panelId,
-                portId = port.portId,
-                panelName = panel.name,
-                portLabel = port.label,
-                destination = conn?.destination.orEmpty(),
-                cableTag = conn?.cableTag.orEmpty(),
-                status = conn?.status ?: ConnectionStatus.UNMAPPED,
-                maintenanceNotes = portLogs.joinToString(" | ") { it.note }
+    private fun buildEnterpriseDcRack(now: Long): SeedBundle {
+        val panelId = DEMO_DC_PANEL_ID
+        val panel = PanelEntity(
+            panelId = panelId,
+            name = "Hall 2DC · Cabinet C04-42",
+            location = "Tier-3 Colocation Cage, Row C · Air-Gapped",
+            imagePath = "",
+            orbDataPath = "",
+            imageWidth = 1920,
+            imageHeight = 1080,
+            createdAt = now
+        )
+
+        val ports = build24PortGrid(panelId)
+
+        val connections = listOf(
+            ConnectionEntity(
+                connectionId = "dc-conn-01",
+                portId = "$panelId-port-01",
+                destination = "Spine-SW01 Eth1/1 (100G Uplink)",
+                cableTag = "2DC.C04-42:01",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-02",
+                portId = "$panelId-port-02",
+                destination = "Spine-SW02 Eth1/1 (Redundant)",
+                cableTag = "2DC.C04-42:02",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-05",
+                portId = "$panelId-port-05",
+                destination = "OOB Management Console",
+                cableTag = "2DC.C04-42:05",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-06",
+                portId = "$panelId-port-06",
+                destination = "Firewall HA-Primary",
+                cableTag = "2DC.C04-42:06",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-09",
+                portId = "$panelId-port-09",
+                destination = "Storage SAN Fabric-A",
+                cableTag = "2DC.C04-42:09",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-10",
+                portId = "$panelId-port-10",
+                destination = "Storage SAN Fabric-B",
+                cableTag = "2DC.C04-42:10",
+                status = ConnectionStatus.MAINTENANCE_PENDING,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-14",
+                portId = "$panelId-port-14",
+                destination = "DR Backup Replication Trunk",
+                cableTag = "2DC.C04-42:14",
+                status = ConnectionStatus.FAULTY,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-19",
+                portId = "$panelId-port-19",
+                destination = "Cold-Aisle Temp/Humidity PDU",
+                cableTag = "2DC.C04-42:19",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            ),
+            ConnectionEntity(
+                connectionId = "dc-conn-22",
+                portId = "$panelId-port-22",
+                destination = "Biometric Cage Access Controller",
+                cableTag = "2DC.C04-42:22",
+                status = ConnectionStatus.ACTIVE,
+                updatedAt = now
+            )
+        )
+
+        val logs = listOf(
+            MaintenanceLogEntity(
+                logId = "dc-log-10-1",
+                portId = "$panelId-port-10",
+                note = "Scheduled SFP+ optic swap during 02:00 UTC maintenance window",
+                isResolved = false,
+                createdAt = now
+            ),
+            MaintenanceLogEntity(
+                logId = "dc-log-14-1",
+                portId = "$panelId-port-14",
+                note = "CRC packet errors > 2% — re-terminate Cat6A keystone and re-certify",
+                isResolved = false,
+                createdAt = now - 3_600_000L
+            )
+        )
+
+        return SeedBundle(panel, ports, connections, logs)
+    }
+
+    private fun build24PortGrid(panelId: String): List<PortEntity> =
+        (1..24).map { index ->
+            val col = (index - 1) % 12
+            val row = (index - 1) / 12
+            val label = index.toString().padStart(2, '0')
+            PortEntity(
+                portId = "$panelId-port-$label",
+                panelId = panelId,
+                label = label,
+                normX = 0.06f + col * 0.075f,
+                normY = if (row == 0) 0.34f else 0.56f,
+                normW = 0.062f,
+                normH = 0.14f
             )
         }
 
-        database.withTransaction {
-            val portDao = database.portDao()
-            val searchDao = database.searchDao()
-            panelDao.upsertPanel(panel)
-            portDao.upsertPorts(ports)
-            portDao.upsertConnections(connections)
-            portDao.upsertMaintenanceLogs(logs)
-            searchDao.insertFtsEntries(ftsEntries)
-        }
-    }
+    private data class SeedBundle(
+        val panel: PanelEntity,
+        val ports: List<PortEntity>,
+        val connections: List<ConnectionEntity>,
+        val logs: List<MaintenanceLogEntity>
+    )
 
     companion object {
         const val SEED_PANEL_ID = "seed-cse-lab2-main-rack"
+        const val DEMO_DC_PANEL_ID = "demo-dc-core-01"
     }
 }
