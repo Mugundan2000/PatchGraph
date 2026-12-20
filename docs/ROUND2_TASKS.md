@@ -122,10 +122,18 @@ Ten of ten lookups covered the correct center, with zero wrong sockets. No targe
 
 ## T05 · Expire a highlight when tracking is lost or analysis stalls
 
-- **Requirements** R2-05. **Dependencies** T03 and a usable alignment on the demo fixture from T04. **Status** Pending physical-device check.
+- **Requirements** R2-05. **Dependencies** T03 and a usable alignment on the demo fixture from T04. **Status** Controlled regression passed. Live fixture and physical-panel verification pending.
 - **Scope.** Clear the highlight and lock indication after an explicit non-match. Expire both from the last valid frame when frames or usable results stop. Provide a searching state, preserve the selected port, and require fresh valid alignment before reacquisition.
 - **Pass criteria.** Panel exit and ordinary tracking failure clear the highlight. Simulated or observed analysis stall clears it within 500 ms of the last valid frame. Returning the panel to steady view reacquires the same selected target within 2 seconds under demo conditions.
 - **Evidence.** Record measured expiry and reacquisition for each trial with the frame or screen timestamps used to compute them. [Current non-match handling](../app/src/main/java/com/patchgraph/ui/workspace/WorkspaceScreen.kt#L351)
+
+### T05 verification record for December 17, 2026
+
+- **Behavior.** A rejected match or missing usable projection clears the overlay, lock indication, and tracking HUD together. A per-session expiry clears them 475 ms after the last accepted frame reached the analyzer, allowing time for a UI refresh before the 500 ms limit. The target remains selected. Turning AR off, leaving the view, changing the target, or pausing the view closes the session and invalidates its in-flight result. [Session expiry](../app/src/main/java/com/patchgraph/ui/workspace/LiveAlignmentSession.kt)
+- **Controlled check.** Both focused JVM tests passed. With no further analyzer results, the test observed clearing at 485 ms from the last accepted frame. The test also checked immediate rejection, a late result from a closed session, an over-age result, and fresh lock in a new session. [Regression tests](../app/src/test/java/com/patchgraph/ui/workspace/LiveAlignmentSessionTest.kt)
+- **Build.** One incremental debug build succeeded. SHA-256 `268329b20a3d8dac2d214e70a2231c98a2221d5aa87f6167ebae3b83e39cbcc6`. The packaged permissions omit `android.permission.INTERNET`. Installed the matching-certificate APK in place on the Samsung SM-A556E (Android 17) and verified that the installed hash matched.
+- **Stationary handset check.** With airplane mode on and Wi-Fi off, the existing `T04West2129` record opened target 02 in **Searching**. Turning AR off showed the saved reference photo. Turning it back on and backgrounding and resuming the app both returned to **Searching** for target 02. The process stayed alive and its crash buffer was empty. Restored airplane mode off and Wi-Fi on.
+- **Pending for rehearsal.** The stationary run never had a valid lock. With the phone steady on the laptop fixture, establish lock on port 02, cover the lens until the highlight and lock clear, then uncover it and measure whether the same target returns within 2 seconds. Record screen or frame timestamps. Physical-panel verification also remains pending.
 
 ## T06 · Reject stale analyzer results
 
@@ -165,10 +173,19 @@ Ten of ten lookups covered the correct center, with zero wrong sockets. No targe
 
 ## T10 · Rehearse and verify the exact submission APK
 
-- **Requirements** R2-01–R2-09. **Dependencies** T01 and T03–T08, with T02 passed if triggered and the T09 outcome recorded. Correct socket alignment and safe tracking loss are required before rehearsal. **Status** Pending physical-device check.
+- **Requirements** R2-01–R2-09. **Dependencies** T01 and T03–T08, with T02 passed if triggered and the T09 outcome recorded. Correct socket alignment and safe tracking loss are required before rehearsal. **Status** Candidate identity verified. Screen-fixture rehearsal incomplete. Physical-panel verification pending.
 - **Scope.** Identify the exact APK and run the full walkthrough on the chosen handset in airplane mode with Wi-Fi off. Inspect that APK with `aapt dump permissions app-debug.apk` or the equivalent command using the actual submission filename. Confirm that video and deck claims match the observed artifact and that all five deliverables are ready.
 - **Pass criteria.** The APK omits `android.permission.INTERNET` and completes the demo without hosted credentials, credits, or hosted services at runtime. The capture, save, cold relaunch, search, one-tap locate, alignment, loss, and reacquisition checks pass on the submission artifact. Use voice and LiteRT-LM claims only with the handset evidence from T08. State the benchmark as a target or measured result according to T09.
 - **Evidence.** Retain commit, package/version, APK filename and SHA-256, packaged permission dump, the full rehearsal recording, measured task results, and a mapping from claims in the video and deck to their evidence. Record the readiness of the prototype, demo video, team video, repository, and pitch deck. [Offline verification guide](DEVICE_SETUP.md#2-offline-verification) · [Demo walkthrough](ROUND2_SPEC.md#demo-walkthrough)
+
+### Rehearsal record for December 17-18, 2026
+
+- **Candidate.** Source is `021d927` plus the local T05 Workspace and expiry-session changes. Reused `app/build/outputs/apk/debug/app-debug.apk`, package `com.patchgraph`, version 1.0.0 (code 1), SHA-256 `1fa7f75cc9a3d7c2c0211d4bb47fd05543c0b89a715ae10fca284b7721d65e8c`. The installed APK on SM-A556E (Android 17) matched the hash on both December 17 and 18. The candidate's original incremental build passed and the combined focused parser and alignment-session checks passed (10 tests, controlled stall measured 485 ms). A new packaged permission dump confirms `android.permission.INTERNET` is absent. No app data was cleared.
+- **Interrupted fixture run.** No physical panel was available. Port 02 on `T04Panel2129` reached lock on the laptop fixture. The first 17.15-second cover recording shows the fixture in view and the lock present throughout, so it provides no loss/reacquisition timing. A separate capture opened 24 editable boxes with 11 OCR hints. The grid was not calibrated or saved before interruption and offline radio state at capture was not established. Fresh offline capture, two saves, cold reopen and ten alternating lookups remain to be verified.
+- **Resume blocker.** On December 18, ADB initially confirmed the exact installed candidate and the handset's airplane mode off / Wi-Fi on state. The handset then disconnected from ADB while waiting for fixture setup. The lock/cover retry and remaining capture, saves, cold reopen and ten lookups were blocked. The phone radio settings had not been changed during this resumed session. T05 live acceptance remains pending.
+
+- **Resumed ADB-only checks (December 18).** Reconfirmed the installed candidate SHA-256 matched the local APK. With airplane mode on and Wi-Fi off (ADB values 1,0), force-stopped PatchGraph, relaunched, and opened the existing `T04Panel2129` directly from Home before any camera capture. Its reference photo and 24-port matrix loaded, PID 27046 stayed alive, and the crash buffer was empty. After separate cold relaunches, `T04West2129` and `T04East2129` returned the same panel and ports 02 and 12, with the stored destinations visible in Port Detail. The candidate's previous manual save `T07Saved2129` also returned port 08. Restored airplane mode off and Wi-Fi on.
+- **Remaining fixture session.** The handset was connected, but the operator was unavailable to position it. Target 02 opened in Searching and no live lock was observed in this resumed attempt. Fresh offline capture, calibration, two manual saves on the new panel, their cold reopen and search, ten alternating lookups, and a recorded dark-preview cover/uncover loss and reacquisition remain pending. T05 is still open. Physical-panel verification remains pending.
 
 ### Port Detail and Live Locate UI verification (December 18, 2026)
 
